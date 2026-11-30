@@ -30,6 +30,40 @@ describe('Document Flow: create and view a document', () => {
     router.navigate('/');
   });
 
+  it('opens add dialog when clicking Add Document button or FAB in empty state', async () => {
+    const emptyAddBtn = app.querySelector('.empty-state sl-button');
+    expect(emptyAddBtn).to.exist;
+
+    const dialog = app.querySelector('copio-add-edit-dialog');
+    const slDialog = dialog.querySelector('.dialog-add-edit');
+    expect(slDialog.open).to.be.false;
+
+    // Click the empty-state "Add Document" button
+    emptyAddBtn.click();
+    await new Promise((r) => setTimeout(r, 100));
+    await app.updateComplete;
+
+    expect(router.getHashPath()).to.equal('/add');
+    expect(slDialog.open).to.be.true;
+
+    // Close dialog and return home
+    await slDialog.hide();
+    await new Promise((r) => setTimeout(r, 100));
+    router.navigate('/');
+    await app.updateComplete;
+    expect(slDialog.open).to.be.false;
+
+    // Click the bottom-right "+" FAB button
+    const fabBtn = app.querySelector('.dialog-add-edit-btn');
+    expect(fabBtn).to.exist;
+    fabBtn.click();
+    await new Promise((r) => setTimeout(r, 100));
+    await app.updateComplete;
+
+    expect(router.getHashPath()).to.equal('/add');
+    expect(slDialog.open).to.be.true;
+  });
+
   it('displays empty state initially, creates a document, and views it in carousel', async () => {
     // 1. Verify empty state is displayed when there are no documents
     const emptyState = app.querySelector('.empty-state-card');

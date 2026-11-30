@@ -218,5 +218,39 @@ describe('Export Smoke Tests', () => {
     // Verify completion toast was shown
     expect(notifyMessages.some((msg) => msg.includes('Exported "Thirty-Page-Doc.pdf"'))).to.be.true;
   });
+
+  it('exportDocumentAsPdf converts blob: URL images via canvas into a valid PDF', async () => {
+    const dataUrl = createTestImageDataUrl(40, 40, '#0ea5e9');
+    const res = await fetch(dataUrl);
+    const imgBlob = await res.blob();
+    const blobUrl = originalCreateObjectURL(imgBlob);
+
+    try {
+      const pdfBlob = await exportDocumentAsPdf('Blob-Source-Doc', [{ id: 'p1', src: blobUrl }], {
+        download: false,
+        showProgress: false,
+      });
+
+      expect(pdfBlob).to.exist;
+      expect(pdfBlob.type).to.equal('application/pdf');
+      expect(pdfBlob.size).to.be.above(100);
+      const header = new TextDecoder().decode(new Uint8Array(await pdfBlob.arrayBuffer()).slice(0, 5));
+      expect(header).to.equal('%PDF-');
+    } finally {
+      originalRevokeObjectURL(blobUrl);
+    }
+  });
+
+  it('exportDocumentAsPdf does not emit a corrupt 0-page PDF when all image sources fail to load', async () => {
+    const pdfBlob = await exportDocumentAsPdf(
+      'Broken-Source-Doc',
+      [{ id: 'p1', src: 'blob:https://example.invalid/dead-blob-id' }],
+      { download: true, showProgress: false },
+    );
+
+    expect(pdfBlob).to.be.undefined;
+    expect(downloadedFilenames).to.not.include('Broken-Source-Doc.pdf');
+    expect(notifyMessages.some((msg) => msg.includes('Failed to generate PDF'))).to.be.true;
+  });
 });
 

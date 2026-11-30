@@ -79,8 +79,12 @@ export class CopioApp extends LitElement {
     }
 
     // Load persisted data via repository
-    await this.docRepo.init();
-    await this.#refreshDocs();
+    try {
+      await this.docRepo.init();
+      await this.#refreshDocs();
+    } catch (err) {
+      console.error('[CopioApp] Failed to initialize document repository:', err);
+    }
 
     this.#unsubscribeRouter = router.onRouteChange((route) => {
       this.#handleRouteChange(route);

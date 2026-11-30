@@ -289,4 +289,68 @@ describe('Copio Scanner Batch Mode Integration', () => {
     expect(store.getTable('docs')[savedId]).to.exist;
     expect(store.getTable('docs')[savedId].name).to.equal('foo');
   });
+
+  it('converts ephemeral blob: URLs from <copio-scanner> into persistent data: URLs on save', async () => {
+    const app = document.createElement('copio-app');
+    fixture.appendChild(app);
+    await app.updateComplete;
+
+    router.navigate('/add');
+    await new Promise((r) => setTimeout(r, 50));
+    await app.updateComplete;
+
+    const dialog = app.querySelector('copio-add-edit-dialog');
+    const scanner = dialog.querySelector('copio-scanner');
+
+    // Create a real blob: URL like <copio-scanner> emits
+    const canvas = document.createElement('canvas');
+    canvas.width = 40;
+    canvas.height = 40;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 40, 40);
+    const imgBlob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.9));
+    const blobUrl = URL.createObjectURL(imgBlob);
+
+    scanner.dispatchEvent(
+      new CustomEvent('copio:scan-complete', {
+        bubbles: true,
+        composed: true,
+        detail: {
+          mode: 'batch',
+          aspect: 'a4',
+          pageCount: 1,
+          pages: [
+            {
+              id: 'p_blob_1',
+              label: 'Scanned Receipt',
+              src: blobUrl,
+              originalSrc: blobUrl,
+              edits: { crop: null, rotation: 0, filter: 'none' },
+            },
+          ],
+        },
+      }),
+    );
+
+    // Wait for async blob -> data URL conversion
+    await new Promise((r) => setTimeout(r, 150));
+    await app.updateComplete;
+
+    const saveBtn = dialog.querySelector('.dialog-add-edit-savebtn');
+    saveBtn.click();
+    await new Promise((r) => setTimeout(r, 150));
+    await app.updateComplete;
+
+    // Revoke the original blob URL (simulating scanner.clear() / reload)
+    URL.revokeObjectURL(blobUrl);
+
+    const docs = store.getTable('docs');
+    const docEntries = Object.entries(docs);
+    expect(docEntries).to.have.lengthOf(1);
+    const savedPages = JSON.parse(docEntries[0][1].pages);
+    expect(savedPages).to.have.lengthOf(1);
+    expect(savedPages[0].src).to.match(/^data:image\/jpeg;base64,/);
+    expect(savedPages[0].originalSrc).to.match(/^data:image\/jpeg;base64,/);
+  });
 });

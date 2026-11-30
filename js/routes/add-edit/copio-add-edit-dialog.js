@@ -6,6 +6,7 @@ import { notify } from '../../services/notify.js';
 export class CopioAddEditDialog extends LitElement {
   #scannerInitialized = false;
   #scannerDraftPages = [];
+  #pendingApplyPromise = null;
 
   createRenderRoot() {
     return this;
@@ -41,7 +42,79 @@ export class CopioAddEditDialog extends LitElement {
     this.#scannerInitialized = true;
   };
 
+  #blobToDataUrl = (blob) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error('Failed to read blob'));
+      reader.readAsDataURL(blob);
+    });
+
+  #resolvePersistentSrc = async (src, fallbackBlob = null) => {
+    if (typeof src === 'string' && src.startsWith('data:')) {
+      return src;
+    }
+    if (src instanceof Blob) {
+      return this.#blobToDataUrl(src);
+    }
+    if (typeof src === 'string' && src.startsWith('blob:')) {
+      try {
+        const res = await fetch(src);
+        const blob = await res.blob();
+        return await this.#blobToDataUrl(blob);
+      } catch (err) {
+        if (fallbackBlob instanceof Blob) {
+          return this.#blobToDataUrl(fallbackBlob);
+        }
+        console.warn('[CopioAddEditDialog] Failed to convert blob URL to data URL:', err);
+        return src;
+      }
+    }
+    if (!src && fallbackBlob instanceof Blob) {
+      return this.#blobToDataUrl(fallbackBlob);
+    }
+    return src || '';
+  };
+
+  #needsAsyncConversion = (pages) =>
+    (pages || []).some(
+      (p) =>
+        (typeof p?.src === 'string' && p.src.startsWith('blob:')) ||
+        p?.src instanceof Blob ||
+        (typeof p?.originalSrc === 'string' && p.originalSrc.startsWith('blob:')) ||
+        p?.originalSrc instanceof Blob ||
+        (!p?.src && p?.blob instanceof Blob),
+    );
+
   #applyScannedPages = (scannedPages, { silent = false } = {}) => {
+    const list = scannedPages || [];
+    if (this.#needsAsyncConversion(list)) {
+      const promise = (async () => {
+        const resolved = await Promise.all(
+          list.map(async (p) => {
+            const src = await this.#resolvePersistentSrc(p.src, p.blob);
+            const originalSrc =
+              p.originalSrc && p.originalSrc !== p.src
+                ? await this.#resolvePersistentSrc(p.originalSrc, p.originalBlob || p.blob)
+                : src;
+            return { ...p, src, originalSrc };
+          }),
+        );
+        this.#commitScannedPages(resolved, { silent });
+      })();
+      this.#pendingApplyPromise = promise;
+      promise.finally(() => {
+        if (this.#pendingApplyPromise === promise) {
+          this.#pendingApplyPromise = null;
+        }
+      });
+      return promise;
+    }
+    this.#commitScannedPages(list, { silent });
+    return Promise.resolve();
+  };
+
+  #commitScannedPages = (scannedPages, { silent = false } = {}) => {
     const copioImages = this.querySelector('copio-images');
     const scannerHost = this.querySelector('.modal-scanner-host');
     const toggleBtn = this.querySelector('.btn-toggle-scanner');
@@ -254,7 +327,11 @@ export class CopioAddEditDialog extends LitElement {
     }
   }
 
-  #handleSave = () => {
+  #handleSave = async () => {
+    if (this.#pendingApplyPromise) {
+      await this.#pendingApplyPromise;
+    }
+
     const inputId = this.querySelector('.dialog-add-edit-input-id');
     const inputName = this.querySelector('.dialog-add-edit-input-name');
     const nameError = this.querySelector('.dialog-name-error');
@@ -263,7 +340,7 @@ export class CopioAddEditDialog extends LitElement {
 
     // If scanner was active and has draft pages not yet completed, apply them now
     if (this.#scannerDraftPages.length > 0 && scannerHost && scannerHost.style.display !== 'none') {
-      this.#applyScannedPages(this.#scannerDraftPages, { silent: true });
+      await this.#applyScannedPages(this.#scannerDraftPages, { silent: true });
     }
 
     const name = inputName?.value?.trim();
@@ -291,12 +368,27 @@ export class CopioAddEditDialog extends LitElement {
         id: p.id || randomId(),
         src: p.src,
         originalSrc: p.originalSrc || p.src,
+        blob: p.blob,
+        originalBlob: p.originalBlob,
         edits: p.edits || { crop: null, rotation: 0, filter: 'none' },
         exif: p.exif || null,
         type: 'image',
         name: p.label || `Page ${idx + 1}`,
         content: null,
       }));
+    }
+
+    if (this.#needsAsyncConversion(pages)) {
+      pages = await Promise.all(
+        pages.map(async (p) => {
+          const src = await this.#resolvePersistentSrc(p.src, p.blob);
+          const originalSrc =
+            p.originalSrc && p.originalSrc !== p.src
+              ? await this.#resolvePersistentSrc(p.originalSrc, p.originalBlob || p.blob)
+              : src;
+          return { ...p, src, originalSrc };
+        }),
+      );
     }
 
     const formattedPages = pages.map(({ id, src, originalSrc, edits, exif, type, name, content }) => ({

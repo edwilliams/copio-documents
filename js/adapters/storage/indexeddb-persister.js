@@ -6,7 +6,7 @@
  * while mirroring table data to object store 't' for backward compatibility.
  */
 
-function openDb(dbName = 'copio-db', version = 2) {
+function openDb(dbName = 'copio-db', version = 3) {
   return new Promise((resolve, reject) => {
     const idb = typeof window !== 'undefined' && window.indexedDB ? window.indexedDB : indexedDB;
     const req = idb.open(dbName, version);
@@ -49,7 +49,14 @@ export function createMergeableIndexedDbPersister(store, dbName = 'copio-db') {
     try {
       const db = await openDb(dbName);
       await new Promise((resolve, reject) => {
-        const tx = db.transaction(['m', 't'], 'readwrite');
+        let tx;
+        try {
+          tx = db.transaction(['m', 't'], 'readwrite');
+        } catch (err) {
+          db.close();
+          reject(err);
+          return;
+        }
         const mStore = tx.objectStore('m');
         const tStore = tx.objectStore('t');
 
@@ -80,7 +87,14 @@ export function createMergeableIndexedDbPersister(store, dbName = 'copio-db') {
     try {
       const db = await openDb(dbName);
       await new Promise((resolve, reject) => {
-        const tx = db.transaction(['m', 't'], 'readonly');
+        let tx;
+        try {
+          tx = db.transaction(['m', 't'], 'readonly');
+        } catch (err) {
+          db.close();
+          reject(err);
+          return;
+        }
         const mStore = tx.objectStore('m');
         const tStore = tx.objectStore('t');
 
