@@ -69,4 +69,46 @@ describe('createMergeableIndexedDbPersister', () => {
 
     persister.destroy();
   });
+
+  it('upgrades legacy TinyBase v2 database (t and v stores without m) cleanly', async () => {
+    const dbName = 'test-legacy-v2-db-' + Date.now();
+    // Simulate legacy TinyBase createIndexedDbPersister which created version 2 with only 't' and 'v'
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open(dbName, 2);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('t', { keyPath: 'k' });
+        req.result.createObjectStore('v', { keyPath: 'k' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+
+    await new Promise((resolve) => {
+      const tx = db.transaction(['t'], 'readwrite');
+      tx.objectStore('t').put({ k: 'docs', v: { v2doc: { name: 'Legacy V2 Doc', pages: '[]' } } });
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+    });
+
+    const store = createMergeableStore('s-v2');
+    const persister = createMergeableIndexedDbPersister(store, dbName);
+    await persister.load();
+
+    expect(store.hasRow('docs', 'v2doc')).to.be.true;
+    expect(store.getCell('docs', 'v2doc', 'name')).to.equal('Legacy V2 Doc');
+
+    // Saving back must also succeed without NotFoundError
+    store.setRow('docs', 'v2doc2', { name: 'New Doc After Upgrade', pages: '[]' });
+    await persister.save();
+
+    const storeReloaded = createMergeableStore('s-v2-reloaded');
+    const persister2 = createMergeableIndexedDbPersister(storeReloaded, dbName);
+    await persister2.load();
+    expect(storeReloaded.hasRow('docs', 'v2doc2')).to.be.true;
+
+    persister.destroy();
+    persister2.destroy();
+  });
 });
