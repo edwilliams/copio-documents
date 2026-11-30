@@ -223,7 +223,7 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
             a.href = url;
             a.download = `${docName || 'document'}.pdf`;
             a.click();
-            URL.revokeObjectURL(url);
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
             notify.success(`Exported "${docName || 'document'}.pdf"`);
           }
           progress?.close();
@@ -249,12 +249,15 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
       doc.on('error', reject);
     });
 
+    let pagesAdded = 0;
+
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i];
       const done = i + 1;
 
       if (page.type === 'markdown') {
         renderMarkdownToPdf(doc, page.content);
+        pagesAdded++;
       } else {
         const img = new Image();
         await new Promise((resolve) => {
@@ -267,7 +270,26 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
         });
 
         if (img.width && img.height) {
+          let imageSrc = page.src;
+          const isPdfKitNative =
+            typeof imageSrc === 'string' &&
+            /^data:image\/(jpeg|jpg|png);base64,/i.test(imageSrc);
+
+          if (!isPdfKitNative) {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              imageSrc = canvas.toDataURL('image/jpeg', 0.92);
+            }
+          }
+
           doc.addPage({ size: 'A4' });
+          pagesAdded++;
 
           const scaleX = A4_WIDTH / img.width;
           const scaleY = A4_HEIGHT / img.height;
@@ -279,7 +301,7 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
           const x = (A4_WIDTH - scaledWidth) / 2;
           const y = (A4_HEIGHT - scaledHeight) / 2;
 
-          doc.image(page.src, x, y, {
+          doc.image(imageSrc, x, y, {
             width: scaledWidth,
             height: scaledHeight,
           });
@@ -308,6 +330,12 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
 
       // Yield to browser to keep UI responsive and allow progress re-renders
       await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    if (pagesAdded === 0) {
+      progress?.close();
+      notify.error('Failed to generate PDF: no valid pages could be loaded');
+      return;
     }
 
     doc.end();
@@ -389,7 +417,7 @@ export async function exportDocumentAsImages(docName, pages, options = {}) {
         a.click();
         notify.success(`Exported "${safeName}.${ext}"`);
       }
-      if (shouldRevoke) URL.revokeObjectURL(downloadUrl);
+      if (shouldRevoke) setTimeout(() => URL.revokeObjectURL(downloadUrl), 10000);
 
       if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(
@@ -505,7 +533,7 @@ export async function exportDocumentAsImages(docName, pages, options = {}) {
       a.href = url;
       a.download = `${safeName}.zip`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
       notify.success(`Exported "${safeName}.zip"`);
     }
     progress?.close();
@@ -553,6 +581,6 @@ export function exportDocumentAsMarkdown(docName, pages) {
   a.href = url;
   a.download = `${safeName}.md`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
   notify.success(`Exported "${safeName}.md"`);
 }
