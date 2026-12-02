@@ -129,7 +129,7 @@ export class CopioCarousel extends LitElement {
       max-width: 240px;
       text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
     }
-    .ocr-btn, .export-btn {
+    .ocr-btn, .export-btn, .handoff-btn {
       background: rgba(15, 23, 42, 0.75);
       backdrop-filter: blur(8px);
       color: white;
@@ -145,7 +145,7 @@ export class CopioCarousel extends LitElement {
       transition: background 0.15s, border-color 0.15s;
       box-sizing: border-box;
     }
-    .ocr-btn:hover, .export-btn:hover {
+    .ocr-btn:hover, .export-btn:hover, .handoff-btn:hover {
       background: rgba(15, 23, 42, 0.95);
       border-color: rgba(255, 255, 255, 0.4);
     }
@@ -235,6 +235,19 @@ export class CopioCarousel extends LitElement {
     this.dispatchEvent(new CustomEvent('dialog:close', { bubbles: true, composed: false }));
   }
 
+  handleScanWithPhoneClick() {
+    this.dispatchEvent(
+      new CustomEvent('doc:scan-with-phone', {
+        bubbles: true,
+        composed: false,
+        detail: {
+          docId: this.docId,
+          docName: this.docName,
+        },
+      }),
+    );
+  }
+
   handleOcrClick() {
     const activePage = this.images[this.activeSlideIndex];
     if (!activePage || activePage.type === 'markdown' || !activePage.src) return;
@@ -304,6 +317,15 @@ export class CopioCarousel extends LitElement {
         </div>
 
         <div class="top-bar-right">
+          <button
+            class="handoff-btn"
+            @click=${this.handleScanWithPhoneClick}
+            aria-label="Scan with Phone"
+          >
+            <sl-icon name="phone"></sl-icon>
+            <span>Scan with Phone</span>
+          </button>
+
           ${canOcr
             ? html`
                 <button class="ocr-btn" @click=${this.handleOcrClick} aria-label="Extract text">

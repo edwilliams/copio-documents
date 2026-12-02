@@ -12,11 +12,16 @@ export class CopioApp extends LitElement {
   #syncManager = null;
   #unsubscribeRouter = null;
   #repoUnsubscribe = null;
+  #handoffSessionDocId = null;
+  #handoffSaveChain = Promise.resolve();
+  #handleWindowHashChange = () => this.#syncMobileHandoffMode();
 
   static properties = {
     docsData: { type: Object, state: true },
     showCarousel: { type: Boolean, state: true },
     syncState: { type: Object, state: true },
+    handoffTarget: { type: Object, state: true },
+    mobileHandoffHash: { type: String, state: true },
   };
 
   createRenderRoot() {
@@ -30,6 +35,8 @@ export class CopioApp extends LitElement {
     this.docsData = {};
     this.showCarousel = false;
     this.syncState = null;
+    this.handoffTarget = null;
+    this.mobileHandoffHash = '';
     this.hideLoaderTimer = null;
 
     // Document repository
@@ -90,11 +97,14 @@ export class CopioApp extends LitElement {
       this.#handleRouteChange(route);
     });
 
+    window.addEventListener('hashchange', this.#handleWindowHashChange);
+    this.#syncMobileHandoffMode();
+
     const peerId = new URLSearchParams(window.location.search).get('peer');
     if (peerId) {
       history.replaceState({}, '', window.location.pathname);
       router.navigate(`/sync/${peerId}`);
-    } else {
+    } else if (!this.mobileHandoffHash) {
       router.handleRoute();
     }
   }
@@ -103,6 +113,7 @@ export class CopioApp extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     clearTimeout(this.hideLoaderTimer);
+    window.removeEventListener('hashchange', this.#handleWindowHashChange);
     this.#unsubscribeRouter?.();
     if (this.#repoUnsubscribe) {
       this.#repoUnsubscribe();
@@ -111,6 +122,20 @@ export class CopioApp extends LitElement {
     this.#syncManager?.close();
     terminateOcrWorker();
   }
+
+  #syncMobileHandoffMode() {
+    const hash = window.location.hash || '';
+    if (/(?:copio-)?handoff=/.test(hash)) {
+      this.mobileHandoffHash = hash;
+    } else if (this.mobileHandoffHash) {
+      this.mobileHandoffHash = '';
+    }
+  }
+
+  closeMobileHandoff = () => {
+    this.mobileHandoffHash = '';
+    router.navigate('/');
+  };
 
   hideLoader() {
     this.hideLoaderTimer = setTimeout(() => {
@@ -402,6 +427,131 @@ export class CopioApp extends LitElement {
     }
   };
 
+  openHandoffDialog({ docId = null, docName = '', mode = 'doc', transport = 'peer' } = {}) {
+    this.#requestPersistentStorage();
+    this.#handoffSessionDocId = docId || null;
+    this.handoffTarget = {
+      docId: docId || null,
+      docName: docName || '',
+      mode,
+      transport,
+    };
+  }
+
+  handleHeaderScanWithPhone = () => {
+    const currentPath = router.getHashPath();
+    const docMatch = currentPath.match(/^\/doc\/([^/]+)/);
+    if (docMatch) {
+      const id = docMatch[1];
+      const doc = this.docRepo.getDocSync(id);
+      if (doc) {
+        this.openHandoffDialog({ docId: id, docName: doc.name || 'document', mode: 'doc' });
+        return;
+      }
+    }
+    this.openHandoffDialog({ docId: null, docName: '', mode: 'doc' });
+  };
+
+  handleCarouselScanWithPhone = (e) => {
+    const { docId, docName } = e.detail || {};
+    this.openHandoffDialog({ docId: docId || null, docName: docName || '', mode: 'doc' });
+  };
+
+  handleDialogScanWithPhone = (e) => {
+    const { docId, docName } = e.detail || {};
+    this.openHandoffDialog({ docId: docId || null, docName: docName || '', mode: 'draft' });
+  };
+
+  handleHandoffPageAdded = (e) => {
+    const page = e.detail?.page;
+    if (!page) return;
+    this.#enqueueHandoffPages([page]);
+  };
+
+  handleHandoffComplete = (e) => {
+    const pages = e.detail?.pages || [];
+    if (pages.length > 0) {
+      this.#enqueueHandoffPages(pages);
+    }
+  };
+
+  #enqueueHandoffPages(newPages) {
+    const targetSnapshot = this.handoffTarget;
+    this.#handoffSaveChain = this.#handoffSaveChain
+      .then(() => this.#applyHandoffPages(newPages, targetSnapshot))
+      .catch((err) => {
+        console.error('[CopioApp] Failed to save handoff pages:', err);
+        notify.error('Failed to add scanned page from phone');
+      });
+    return this.#handoffSaveChain;
+  }
+
+  async #applyHandoffPages(newPages, targetSnapshot) {
+    if (!Array.isArray(newPages) || newPages.length === 0) return;
+
+    if (targetSnapshot?.mode === 'draft') {
+      const dialog = this.querySelector('copio-add-edit-dialog');
+      if (dialog && typeof dialog.appendExternalPages === 'function') {
+        await dialog.appendExternalPages(newPages, { silent: true });
+        notify.success(
+          `Added ${newPages.length} page${newPages.length !== 1 ? 's' : ''} from phone`,
+        );
+      }
+      return;
+    }
+
+    const docId = targetSnapshot?.docId || this.#handoffSessionDocId;
+    if (docId) {
+      const existingDoc = this.docRepo.getDocSync(docId) || (await this.docRepo.getDoc(docId));
+      if (existingDoc) {
+        const existingPages = existingDoc.pages || [];
+        const existingIds = new Set(existingPages.map((p) => p.id));
+        const uniqueNew = newPages.filter((p) => !existingIds.has(p.id));
+        if (uniqueNew.length === 0) return;
+
+        const updatedPages = [...existingPages, ...uniqueNew];
+        await this.docRepo.saveDoc(docId, {
+          ...existingDoc,
+          pages: updatedPages,
+        });
+        this.#refreshDocs();
+        if (this.showCarousel) {
+          const carousel = this.querySelector('copio-carousel');
+          if (carousel && carousel.docId === docId) {
+            carousel.images = updatedPages;
+          }
+        }
+        notify.success(
+          `Added ${uniqueNew.length} page${uniqueNew.length !== 1 ? 's' : ''} to "${existingDoc.name || 'document'}"`,
+        );
+        return;
+      }
+    }
+
+    // Create a new document when started from home without an open doc
+    const newDocId = randomId();
+    const dateStr = new Date().toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const docName = `Phone Scan ${dateStr}`;
+    this.#handoffSessionDocId = newDocId;
+    await this.docRepo.saveDoc(newDocId, { name: docName, pages: newPages });
+    this.#refreshDocs();
+    if (this.handoffTarget && !this.handoffTarget.docId) {
+      this.handoffTarget = { ...this.handoffTarget, docId: newDocId, docName };
+    }
+    notify.success(
+      `Saved ${newPages.length} page${newPages.length !== 1 ? 's' : ''} to "${docName}"`,
+    );
+  }
+
+  closeHandoffDialog = () => {
+    this.handoffTarget = null;
+    this.#handoffSessionDocId = null;
+  };
+
   handleClearCache = async () => {
     if ('serviceWorker' in navigator) {
       try {
@@ -520,6 +670,33 @@ export class CopioApp extends LitElement {
   }
 
   render() {
+    if (this.mobileHandoffHash) {
+      return html`
+        <div
+          class="mobile-handoff-overlay"
+          style="position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #0b0f17; color: #f8fafc;"
+        >
+          <div
+            style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: #151f2a; border-bottom: 1px solid rgba(255,255,255,0.1);"
+          >
+            <span style="font-weight: 600; font-size: 0.95rem;">Scan to Desktop</span>
+            <sl-button size="small" variant="default" @click=${this.closeMobileHandoff}>
+              Close
+            </sl-button>
+          </div>
+          <div style="flex: 1 1 auto; min-height: 0; display: flex;">
+            <copio-scanner
+              class="mobile-handoff-scanner"
+              mode="batch"
+              aspect="a4"
+              handoff=${this.mobileHandoffHash}
+              style="width: 100%; height: 100%; display: block;"
+            ></copio-scanner>
+          </div>
+        </div>
+      `;
+    }
+
     return html`
       <copio-loader
         style="display: ${this.hideLoaderTimer === null ? 'none' : 'block'}"
@@ -530,6 +707,7 @@ export class CopioApp extends LitElement {
         style="display: ${this.showCarousel ? 'none' : 'flex'}"
       >
         <copio-header
+          @header:scan-with-phone=${this.handleHeaderScanWithPhone}
           @header:link-device=${this.startSyncAsHost}
           @header:clear-cache=${this.handleClearCache}
         ></copio-header>
@@ -539,6 +717,7 @@ export class CopioApp extends LitElement {
         <copio-add-edit-dialog
           @dialog:save=${this.handleAddEditSave}
           @dialog:close=${this.handleAddEditHide}
+          @dialog:scan-with-phone=${this.handleDialogScanWithPhone}
           @copio:ocr-page=${this.handleOcrPage}
         ></copio-add-edit-dialog>
 
@@ -556,6 +735,7 @@ export class CopioApp extends LitElement {
       <copio-carousel
         style="display: ${this.showCarousel ? 'block' : 'none'}"
         @dialog:close=${this.handleCarouselClose}
+        @doc:scan-with-phone=${this.handleCarouselScanWithPhone}
         @copio:ocr-page=${this.handleOcrPage}
         @doc:download-pdf=${this.handleCarouselDownloadPdf}
         @doc:download-images=${this.handleCarouselDownloadImages}
@@ -566,6 +746,14 @@ export class CopioApp extends LitElement {
         .syncState=${this.syncState}
         @dialog:close=${this.closeSyncDialog}
       ></copio-sync-dialog>` : ''}
+      ${this.handoffTarget ? html`<copio-handoff-dialog
+        .docId=${this.handoffTarget.docId || ''}
+        .docName=${this.handoffTarget.docName || ''}
+        .transport=${this.handoffTarget.transport || 'peer'}
+        @handoff:page-added=${this.handleHandoffPageAdded}
+        @handoff:complete=${this.handleHandoffComplete}
+        @dialog:close=${this.closeHandoffDialog}
+      ></copio-handoff-dialog>` : ''}
       <copio-doc-ocr-dialog
         @note:save=${this.handleOcrSaveNote}
       ></copio-doc-ocr-dialog>

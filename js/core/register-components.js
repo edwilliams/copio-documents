@@ -6,6 +6,7 @@ import '../routes/doc/copio-images.js';
 import '../routes/doc/copio-carousel.js';
 import '../routes/ocr/copio-doc-ocr-dialog.js';
 import '../routes/sync/copio-sync-dialog.js';
+import '../routes/handoff/copio-handoff-dialog.js';
 import '../routes/add-edit/copio-add-edit-dialog.js';
 import { setAssetBase } from '../../vendor/copio-sdk/cdn.js';
 
@@ -45,6 +46,7 @@ await Promise.allSettled([
   customElements.whenDefined('sl-tab-panel'),
   // copio
   customElements.whenDefined('copio-scanner'),
+  customElements.whenDefined('copio-handoff'),
   customElements.whenDefined('copio-app'),
   customElements.whenDefined('copio-loader'),
   customElements.whenDefined('copio-header'),
@@ -53,6 +55,7 @@ await Promise.allSettled([
   customElements.whenDefined('copio-carousel'),
   customElements.whenDefined('copio-doc-ocr-dialog'),
   customElements.whenDefined('copio-sync-dialog'),
+  customElements.whenDefined('copio-handoff-dialog'),
   customElements.whenDefined('copio-add-edit-dialog'),
 ]);
 
