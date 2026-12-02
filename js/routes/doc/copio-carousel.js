@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { LitElement, html, css } from '../../lib/lit-core.min.js';
 import { loadMarked } from '../../utils/module-loader.js';
+import { buildAnnotationsSvgMarkup, normalizeAnnotations } from '../../utils/annotations.js';
 
 export class CopioCarousel extends LitElement {
   disconnectedCallback() {
@@ -68,9 +69,39 @@ export class CopioCarousel extends LitElement {
     .item {
       width: 100%;
       height: 100%;
-      background-repeat: no-repeat;
-      background-size: contain;
-      background-position: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 56px 12px 16px 12px;
+      box-sizing: border-box;
+      background: #f8fafc;
+    }
+    .page-frame {
+      position: relative;
+      display: inline-flex;
+      max-width: 100%;
+      max-height: 100%;
+      line-height: 0;
+    }
+    .page-img {
+      display: block;
+      max-width: 100%;
+      max-height: calc(100vh - 88px);
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
+      border-radius: 2px;
+    }
+    .annotation-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .annotation-overlay .copio-annotation-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
     .top-bar {
       position: absolute;
@@ -129,7 +160,7 @@ export class CopioCarousel extends LitElement {
       max-width: 240px;
       text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
     }
-    .ocr-btn, .export-btn, .handoff-btn {
+    .ocr-btn, .export-btn, .handoff-btn, .annotate-btn {
       background: rgba(15, 23, 42, 0.75);
       backdrop-filter: blur(8px);
       color: white;
@@ -145,9 +176,18 @@ export class CopioCarousel extends LitElement {
       transition: background 0.15s, border-color 0.15s;
       box-sizing: border-box;
     }
-    .ocr-btn:hover, .export-btn:hover, .handoff-btn:hover {
+    .ocr-btn:hover, .export-btn:hover, .handoff-btn:hover, .annotate-btn:hover {
       background: rgba(15, 23, 42, 0.95);
       border-color: rgba(255, 255, 255, 0.4);
+    }
+    .annotate-count {
+      background: #0284c7;
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 999px;
+      line-height: 1.2;
     }
     .markdown-container {
       width: 100%;
@@ -264,6 +304,24 @@ export class CopioCarousel extends LitElement {
     );
   }
 
+  handleAnnotateClick() {
+    const activePage = this.images[this.activeSlideIndex];
+    if (!activePage || activePage.type === 'markdown' || !activePage.src) return;
+
+    this.dispatchEvent(
+      new CustomEvent('copio:annotate-page', {
+        bubbles: true,
+        composed: true,
+        detail: {
+          docId: this.docId,
+          page: activePage,
+          pageIndex: this.activeSlideIndex,
+          source: 'carousel',
+        },
+      }),
+    );
+  }
+
   handleExportSelect(e) {
     if (e.detail?.item?.disabled) return;
     const value = e.detail?.item?.value;
@@ -273,7 +331,9 @@ export class CopioCarousel extends LitElement {
       pages: this.images,
     };
 
-    if (value === 'pdf') {
+    if (value === 'packet') {
+      this.dispatchEvent(new CustomEvent('doc:export-packet', { bubbles: true, composed: false, detail }));
+    } else if (value === 'pdf') {
       this.dispatchEvent(new CustomEvent('doc:download-pdf', { bubbles: true, composed: false, detail }));
     } else if (value === 'images') {
       this.dispatchEvent(new CustomEvent('doc:download-images', { bubbles: true, composed: false, detail }));
@@ -298,16 +358,29 @@ export class CopioCarousel extends LitElement {
         </sl-carousel-item>
       `;
     }
+    const annotations = normalizeAnnotations(img.edits?.annotations);
+    const svgMarkup = annotations.length > 0 ? buildAnnotationsSvgMarkup(annotations) : '';
     return html`
       <sl-carousel-item data-id="${img.id}">
-        <div class="item" style="background-image: url('${img.src}')"></div>
+        <div class="item">
+          <div class="page-frame">
+            <img class="page-img" src=${img.src} alt=${img.name || 'Document page'} />
+            ${svgMarkup
+              ? html`<div class="annotation-overlay" .innerHTML=${svgMarkup}></div>`
+              : ''}
+          </div>
+        </div>
       </sl-carousel-item>
     `;
   }
 
   render() {
     const activePage = this.images[this.activeSlideIndex];
-    const canOcr = this.ocr !== false && activePage && activePage.type !== 'markdown' && !!activePage.src;
+    const isImagePage = !!(activePage && activePage.type !== 'markdown' && activePage.src);
+    const canOcr = this.ocr !== false && isImagePage;
+    const activeAnnotationCount = isImagePage
+      ? normalizeAnnotations(activePage.edits?.annotations).length
+      : 0;
 
     return html`
       <div class="top-bar">
@@ -317,6 +390,22 @@ export class CopioCarousel extends LitElement {
         </div>
 
         <div class="top-bar-right">
+          ${isImagePage
+            ? html`
+                <button
+                  class="annotate-btn"
+                  @click=${this.handleAnnotateClick}
+                  aria-label="Annotate page"
+                >
+                  <sl-icon name="pencil"></sl-icon>
+                  <span>Annotate</span>
+                  ${activeAnnotationCount > 0
+                    ? html`<span class="annotate-count">${activeAnnotationCount}</span>`
+                    : ''}
+                </button>
+              `
+            : ''}
+
           <button
             class="handoff-btn"
             @click=${this.handleScanWithPhoneClick}
@@ -344,6 +433,11 @@ export class CopioCarousel extends LitElement {
             <sl-menu @sl-select=${this.handleExportSelect}>
               ${this.pdf !== false
                 ? html`
+                    <sl-menu-item value="packet" ?disabled=${this.pageCount === 0}>
+                      <sl-icon slot="prefix" name="box-arrow-up"></sl-icon>
+                      Share / Export Packet...
+                    </sl-menu-item>
+                    <sl-divider></sl-divider>
                     <sl-menu-item value="pdf" ?disabled=${this.pageCount === 0}>
                       <sl-icon slot="prefix" name="file-earmark-pdf"></sl-icon>
                       Download as PDF

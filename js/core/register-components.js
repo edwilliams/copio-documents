@@ -5,6 +5,8 @@ import '../components/copio-tag-input.js';
 import '../routes/home/copio-row.js';
 import '../routes/doc/copio-images.js';
 import '../routes/doc/copio-carousel.js';
+import '../routes/doc/copio-annotate-dialog.js';
+import '../routes/export/copio-packet-dialog.js';
 import '../routes/ocr/copio-doc-ocr-dialog.js';
 import '../routes/sync/copio-sync-dialog.js';
 import '../routes/handoff/copio-handoff-dialog.js';
@@ -56,6 +58,8 @@ await Promise.allSettled([
   customElements.whenDefined('copio-row'),
   customElements.whenDefined('copio-images'),
   customElements.whenDefined('copio-carousel'),
+  customElements.whenDefined('copio-annotate-dialog'),
+  customElements.whenDefined('copio-packet-dialog'),
   customElements.whenDefined('copio-doc-ocr-dialog'),
   customElements.whenDefined('copio-sync-dialog'),
   customElements.whenDefined('copio-handoff-dialog'),

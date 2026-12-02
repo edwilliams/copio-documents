@@ -145,7 +145,7 @@ describe('Group F: Reversible Actions & Data Durability (CPO-011 + CPO-016)', fu
       // Trigger reset
       imagesEl.resetImage(0);
 
-      expect(imagesEl.images[0].edits).to.deep.equal({ crop: null, rotation: 0, filter: 'none' });
+      expect(imagesEl.images[0].edits).to.deep.equal({ crop: null, rotation: 0, filter: 'none', annotations: [] });
       expect(imagesEl.images[0].src).to.equal(originalSrc);
     });
 
@@ -154,7 +154,7 @@ describe('Group F: Reversible Actions & Data Durability (CPO-011 + CPO-016)', fu
       imagesEl.images = [{ id: 'legacy-page', src: rawSrc }];
 
       expect(imagesEl.images[0].originalSrc).to.equal(rawSrc);
-      expect(imagesEl.images[0].edits).to.deep.equal({ crop: null, rotation: 0, filter: 'none' });
+      expect(imagesEl.images[0].edits).to.deep.equal({ crop: null, rotation: 0, filter: 'none', annotations: [] });
     });
 
     it('applyEdits pure utility generates expected non-destructive transformations', async () => {

@@ -20,6 +20,7 @@ import { renderPdfPagesToDataUrls } from '../../utils/pdf-utils.js';
 import { notify } from '../../services/notify.js';
 import { loadCropper } from '../../utils/module-loader.js';
 import { cropperCss } from '../../styles/cropper-styles.js';
+import { buildAnnotationsSvgMarkup, normalizeAnnotations } from '../../utils/annotations.js';
 export class CopioImages extends HTMLElement {
   #images = [];
   #cropper = null;
@@ -227,6 +228,32 @@ export class CopioImages extends HTMLElement {
           pointer-events: none;
           line-height: 1.2;
           box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+        }
+        .annotated-badge {
+          position: absolute;
+          bottom: 4px;
+          left: 4px;
+          background: rgba(15, 23, 42, 0.85);
+          color: #fef08a;
+          font-size: 0.65rem;
+          font-weight: 600;
+          padding: 2px 6px;
+          border-radius: 999px;
+          pointer-events: none;
+          line-height: 1.2;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+        }
+        .thumb-annotation-overlay {
+          position: absolute;
+          inset: 0;
+          pointer-events: none;
+          border-radius: 4px;
+          overflow: hidden;
+        }
+        .thumb-annotation-overlay .copio-annotation-svg {
+          width: 100%;
+          height: 100%;
+          display: block;
         }
         img {
           width: 100%;
@@ -587,21 +614,35 @@ export class CopioImages extends HTMLElement {
         }
         const hasEdits = hasActiveEdits(item.edits);
         const isBw = item.edits?.filter === 'bw';
+        const annotations = normalizeAnnotations(item.edits?.annotations);
+        const annotationCount = annotations.length;
+        const annotationOverlayHtml = annotationCount > 0
+          ? `<div class="thumb-annotation-overlay">${buildAnnotationsSvgMarkup(annotations)}</div>`
+          : '';
+        const annotationBadgeHtml = annotationCount > 0
+          ? `<span class="annotated-badge" title="${annotationCount} annotation${annotationCount !== 1 ? 's' : ''}">✎ ${annotationCount}</span>`
+          : '';
         return `
           <div class="image-wrapper" data-index="${index}">
             <img src="${item.src}" draggable="false">
+            ${annotationOverlayHtml}
             ${sharedBadgeHtml}
+            ${annotationBadgeHtml}
             <sl-dropdown class="image-menu" data-index="${index}">
               <sl-button slot="trigger" variant="default" size="small" circle>
                 <sl-icon name="three-dots-vertical"></sl-icon>
               </sl-button>
               <sl-menu>
+                <sl-menu-item value="annotate">
+                  <sl-icon slot="prefix" name="pencil"></sl-icon>
+                  ${annotationCount > 0 ? `Annotate (${annotationCount})` : 'Annotate'}
+                </sl-menu-item>
                 ${this.ocr !== false ? `
                 <sl-menu-item value="ocr">
                   <sl-icon slot="prefix" name="card-text"></sl-icon> Extract Text
                 </sl-menu-item>
-                <sl-divider></sl-divider>
                 ` : ''}
+                <sl-divider></sl-divider>
                 <sl-menu-item value="crop">Crop</sl-menu-item>
                 <sl-menu-item value="rotate">Rotate</sl-menu-item>
                 <sl-menu-item value="threshold">
@@ -681,7 +722,20 @@ export class CopioImages extends HTMLElement {
         const index = parseInt(dropdown.dataset.index);
         const action = event.detail.item.value;
 
-        if (action === 'ocr') {
+        if (action === 'annotate') {
+          dropdown.hide();
+          this.dispatchEvent(
+            new CustomEvent('copio:annotate-page', {
+              bubbles: true,
+              composed: true,
+              detail: {
+                page: this.#images[index],
+                pageIndex: index,
+                source: 'draft',
+              },
+            }),
+          );
+        } else if (action === 'ocr') {
           dropdown.hide();
           // Bubble up to copio-app, which opens the shared copio-doc-ocr-dialog
           this.dispatchEvent(
@@ -944,10 +998,23 @@ export class CopioImages extends HTMLElement {
   resetImage(index) {
     const page = this.#images[index];
     if (!page || page.type === 'markdown') return;
-    page.edits = { crop: null, rotation: 0, filter: 'none' };
+    page.edits = { crop: null, rotation: 0, filter: 'none', annotations: [] };
     page.src = page.originalSrc || page.src;
     this.#renderGrid();
     notify.success('Reset page to original');
+  }
+
+  setPageAnnotations(pageId, annotations) {
+    const idx = this.#images.findIndex((p) => p?.id === pageId);
+    if (idx === -1) return false;
+    const page = this.#images[idx];
+    if (!page || page.type === 'markdown') return false;
+    page.edits = {
+      ...normalizeEdits(page.edits),
+      annotations: normalizeAnnotations(annotations),
+    };
+    this.#renderGrid();
+    return true;
   }
 
   addBlankNote() {
