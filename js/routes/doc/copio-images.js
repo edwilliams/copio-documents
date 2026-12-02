@@ -29,7 +29,6 @@ export class CopioImages extends HTMLElement {
   #textIndex = null;
   #isInitialized = false;
   #abortController = null;
-  #createdObjectUrls = new Set();
   #activeCameraStream = null;
   #ocr = true;
   #pdf = true;
@@ -74,10 +73,7 @@ export class CopioImages extends HTMLElement {
     // 3. Stop camera tracks
     this.stopCamera();
 
-    // 4. Revoke created object URLs
-    this.#revokeAllObjectUrls();
-
-    // 5. Abort and clean up container and DOM event listeners
+    // 4. Abort and clean up container and DOM event listeners
     if (this.#abortController) {
       this.#abortController.abort();
       this.#abortController = null;
@@ -110,31 +106,6 @@ export class CopioImages extends HTMLElement {
       }
       this.#activeCameraStream = null;
     }
-  }
-
-  #trackObjectUrl(url) {
-    if (url && typeof url === 'string' && url.startsWith('blob:')) {
-      this.#createdObjectUrls.add(url);
-    }
-    return url;
-  }
-
-  #revokeObjectUrl(url) {
-    if (this.#createdObjectUrls.has(url)) {
-      try {
-        URL.revokeObjectURL(url);
-      } catch {}
-      this.#createdObjectUrls.delete(url);
-    }
-  }
-
-  #revokeAllObjectUrls() {
-    for (const url of this.#createdObjectUrls) {
-      try {
-        URL.revokeObjectURL(url);
-      } catch {}
-    }
-    this.#createdObjectUrls.clear();
   }
 
   #initShell() {
@@ -604,7 +575,6 @@ export class CopioImages extends HTMLElement {
                 <sl-menu>
                   <sl-menu-item value="edittext">Edit Text</sl-menu-item>
                   <sl-menu-item value="add-to-collection">Add to Collection...</sl-menu-item>
-                  <sl-menu-item value="download">Download Markdown</sl-menu-item>
                   <sl-divider></sl-divider>
                   <sl-menu-item value="delete">Delete</sl-menu-item>
                 </sl-menu>
@@ -656,7 +626,6 @@ export class CopioImages extends HTMLElement {
                 <sl-divider></sl-divider>
                 <sl-menu-item value="add-to-collection">Add to Collection...</sl-menu-item>
                 <sl-menu-item value="showdata">Show Data</sl-menu-item>
-                <sl-menu-item value="download">Download Image</sl-menu-item>
                 <sl-divider></sl-divider>
                 <sl-menu-item value="delete">Delete</sl-menu-item>
               </sl-menu>
@@ -776,8 +745,6 @@ export class CopioImages extends HTMLElement {
         } else if (action === 'edittext') {
           dropdown.hide();
           this.openTextDialog(index);
-        } else if (action === 'download') {
-          this.downloadImage(index);
         } else if (action === 'delete') {
           const [deletedPage] = this.#images.splice(index, 1);
           this.#renderGrid();
@@ -1028,35 +995,6 @@ export class CopioImages extends HTMLElement {
     // Re-render the grid first, then open the editor on the new note
     this.#renderGrid();
     this.openTextDialog(this.#images.length - 1);
-  }
-
-  downloadImage(index) {
-    const page = this.#images[index];
-    if (!page) return;
-    if (page.type === 'markdown') {
-      const blob = new Blob([page.content || ''], { type: 'text/markdown;charset=utf-8' });
-      const url = this.#trackObjectUrl(URL.createObjectURL(blob));
-      const a = document.createElement('a');
-      const filename = page.name || `document-${index + 1}.md`;
-      a.href = url;
-      a.download = filename;
-      a.click();
-      this.#revokeObjectUrl(url);
-      notify.success(`Downloaded "${filename}"`);
-      return;
-    }
-    if (!page.src) return;
-    let ext = 'jpg';
-    if (page.src.startsWith('data:')) {
-      const match = page.src.match(/^data:(image\/[a-zA-Z+]+);base64,/);
-      if (match && match[1].includes('png')) ext = 'png';
-    }
-    const a = document.createElement('a');
-    const filename = `image-${index + 1}.${ext}`;
-    a.href = page.src;
-    a.download = filename;
-    a.click();
-    notify.success(`Downloaded "${filename}"`);
   }
 
   openTextDialog(index) {
