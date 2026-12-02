@@ -16,6 +16,7 @@
  * @property {string} [id] - Unique document identifier
  * @property {string} [name] - Document title
  * @property {Array<any>|string} [pages] - Document pages array (or serialized JSON string in persistence layer)
+ * @property {string[]|string} [tags] - Collection tags array (or serialized JSON string in persistence layer)
  * @property {string} [createdAt] - Creation ISO timestamp
  * @property {string} [updatedAt] - Last modified ISO timestamp
  */

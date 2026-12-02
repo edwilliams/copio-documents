@@ -348,9 +348,10 @@ describe('Copio Scanner Batch Mode Integration', () => {
     const docs = store.getTable('docs');
     const docEntries = Object.entries(docs);
     expect(docEntries).to.have.lengthOf(1);
-    const savedPages = JSON.parse(docEntries[0][1].pages);
-    expect(savedPages).to.have.lengthOf(1);
-    expect(savedPages[0].src).to.match(/^data:image\/jpeg;base64,/);
-    expect(savedPages[0].originalSrc).to.match(/^data:image\/jpeg;base64,/);
+    const [savedDocId] = docEntries[0];
+    const hydratedDoc = await app.docRepo.getDoc(savedDocId);
+    expect(hydratedDoc.pages).to.have.lengthOf(1);
+    expect(hydratedDoc.pages[0].src).to.match(/^data:image\/jpeg;base64,/);
+    expect(hydratedDoc.pages[0].originalSrc).to.match(/^data:image\/jpeg;base64,/);
   });
 });

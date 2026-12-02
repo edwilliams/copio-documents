@@ -133,9 +133,9 @@ export class CopioAddEditDialog extends LitElement {
           originalSrc: p.originalSrc || p.src,
           edits: p.edits || { crop: null, rotation: 0, filter: 'none' },
           exif: p.exif || null,
-          type: 'image',
+          type: p.type || 'image',
           name: p.label || p.name || `Page ${existing.length + newItems.length + 1}`,
-          content: null,
+          content: p.content ?? null,
         });
       }
     }
@@ -175,6 +175,18 @@ export class CopioAddEditDialog extends LitElement {
           docId: inputId?.value || null,
           docName: inputName?.value?.trim() || '',
         },
+      }),
+    );
+  };
+
+  #handleReuseLibraryClick = () => {
+    const copioImages = this.querySelector('copio-images');
+    const existingIds = (copioImages?.images || []).map((p) => p?.id).filter(Boolean);
+    this.dispatchEvent(
+      new CustomEvent('dialog:open-library-picker', {
+        bubbles: true,
+        composed: false,
+        detail: { excludePageIds: existingIds },
       }),
     );
   };
@@ -230,6 +242,7 @@ export class CopioAddEditDialog extends LitElement {
     this.#clearValidation();
     const inputId = this.querySelector('.dialog-add-edit-input-id');
     const inputName = this.querySelector('.dialog-add-edit-input-name');
+    const inputTags = this.querySelector('.dialog-add-edit-input-tags');
     const copioImages = this.querySelector('copio-images');
     const scannerHost = this.querySelector('.modal-scanner-host');
     const toggleBtn = this.querySelector('.btn-toggle-scanner');
@@ -237,8 +250,10 @@ export class CopioAddEditDialog extends LitElement {
 
     if (inputId) inputId.value = '';
     if (inputName) inputName.value = '';
+    if (inputTags) inputTags.value = '';
     if (copioImages) {
       copioImages.images = [];
+      copioImages.sharedCounts = {};
       copioImages.style.display = 'none';
     }
     if (scannerHost) scannerHost.style.display = 'block';
@@ -301,7 +316,7 @@ export class CopioAddEditDialog extends LitElement {
     this.querySelector('.dialog-add-edit-input-name')?.focus();
   }
 
-  async openEdit(id, name, pages) {
+  async openEdit(id, name, pages, tags = [], sharedCounts = {}) {
     await this.updateComplete;
     this.#initScanner();
     this.#clearValidation();
@@ -310,6 +325,7 @@ export class CopioAddEditDialog extends LitElement {
 
     const inputId = this.querySelector('.dialog-add-edit-input-id');
     const inputName = this.querySelector('.dialog-add-edit-input-name');
+    const inputTags = this.querySelector('.dialog-add-edit-input-tags');
     const copioImages = this.querySelector('copio-images');
     const scannerHost = this.querySelector('.modal-scanner-host');
     const toggleBtn = this.querySelector('.btn-toggle-scanner');
@@ -317,6 +333,9 @@ export class CopioAddEditDialog extends LitElement {
 
     inputId.value = id;
     inputName.value = name;
+    if (inputTags) {
+      inputTags.value = Array.isArray(tags) ? tags.join(', ') : '';
+    }
 
     // For editing an existing doc: show copio-images preview thumbnails, hide scanner by default
     if (scannerHost) scannerHost.style.display = 'none';
@@ -328,6 +347,7 @@ export class CopioAddEditDialog extends LitElement {
 
     await customElements.whenDefined('copio-images');
     if (copioImages) {
+      copioImages.sharedCounts = sharedCounts || {};
       copioImages.images = pages.map(({ id, src, originalSrc, edits, exif, type, name, content }) => ({
         id,
         src,
@@ -423,11 +443,16 @@ export class CopioAddEditDialog extends LitElement {
     }));
 
     const id = inputId?.value || randomId();
+    const inputTags = this.querySelector('.dialog-add-edit-input-tags');
+    const tags = (inputTags?.value || '')
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
 
     this.dispatchEvent(new CustomEvent('dialog:save', {
       bubbles: true,
       composed: false,
-      detail: { id, name, pages: formattedPages }
+      detail: { id, name, pages: formattedPages, tags }
     }));
 
     this.querySelector('.dialog-add-edit')?.hide();
@@ -466,15 +491,34 @@ export class CopioAddEditDialog extends LitElement {
                 Please enter a document name
               </div>
             </div>
-            <sl-button
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              <sl-button
+                size="small"
+                variant="default"
+                class="btn-reuse-library"
+                @click=${this.#handleReuseLibraryClick}
+              >
+                <sl-icon slot="prefix" name="images"></sl-icon>
+                Reuse from Library
+              </sl-button>
+              <sl-button
+                size="small"
+                variant="default"
+                class="btn-scan-with-phone"
+                @click=${this.#handleScanWithPhoneClick}
+              >
+                <sl-icon slot="prefix" name="phone"></sl-icon>
+                Scan with Phone
+              </sl-button>
+            </div>
+          </div>
+
+          <div style="margin-top: 0.5rem; margin-bottom: 0.5rem;">
+            <sl-input
               size="small"
-              variant="default"
-              class="btn-scan-with-phone"
-              @click=${this.#handleScanWithPhoneClick}
-            >
-              <sl-icon slot="prefix" name="phone"></sl-icon>
-              Scan with Phone
-            </sl-button>
+              class="dialog-add-edit-input-tags"
+              placeholder="Tags (comma-separated, e.g. guitar, chords, alice)"
+            ></sl-input>
           </div>
 
           <!-- Scanner beneath title -->

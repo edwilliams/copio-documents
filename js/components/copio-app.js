@@ -22,6 +22,8 @@ export class CopioApp extends LitElement {
     syncState: { type: Object, state: true },
     handoffTarget: { type: Object, state: true },
     mobileHandoffHash: { type: String, state: true },
+    selectedTag: { type: String, state: true },
+    addToCollectionPage: { type: Object, state: true },
   };
 
   createRenderRoot() {
@@ -37,6 +39,8 @@ export class CopioApp extends LitElement {
     this.syncState = null;
     this.handoffTarget = null;
     this.mobileHandoffHash = '';
+    this.selectedTag = '';
+    this.addToCollectionPage = null;
     this.hideLoaderTimer = null;
 
     // Document repository
@@ -85,6 +89,10 @@ export class CopioApp extends LitElement {
       notify.setContainer(this);
     }
 
+    this.#unsubscribeRouter = router.onRouteChange((route) => {
+      this.#handleRouteChange(route);
+    });
+
     // Load persisted data via repository
     try {
       await this.docRepo.init();
@@ -92,10 +100,6 @@ export class CopioApp extends LitElement {
     } catch (err) {
       console.error('[CopioApp] Failed to initialize document repository:', err);
     }
-
-    this.#unsubscribeRouter = router.onRouteChange((route) => {
-      this.#handleRouteChange(route);
-    });
 
     window.addEventListener('hashchange', this.#handleWindowHashChange);
     this.#syncMobileHandoffMode();
@@ -201,9 +205,9 @@ export class CopioApp extends LitElement {
   }
 
   async handleAddEditSave(e) {
-    const { id, name, pages } = e.detail;
+    const { id, name, pages, tags } = e.detail;
     try {
-      await this.docRepo.saveDoc(id, { name, pages });
+      await this.docRepo.saveDoc(id, { name, pages, tags });
       this.#refreshDocs();
       notify.success(`Saved "${name || 'document'}"`);
     } catch (err) {
@@ -222,8 +226,14 @@ export class CopioApp extends LitElement {
   async #loadEditDoc(id) {
     const doc = this.docRepo.getDocSync(id) || await this.docRepo.getDoc(id);
     if (!doc) return;
+    const sharedCounts = {};
+    for (const p of doc.pages || []) {
+      if (p?.id) {
+        sharedCounts[p.id] = this.docRepo.getPageRefCount(p.id);
+      }
+    }
     const dialog = this.querySelector('copio-add-edit-dialog');
-    if (dialog) await dialog.openEdit(id, doc.name, doc.pages);
+    if (dialog) await dialog.openEdit(id, doc.name, doc.pages, doc.tags || [], sharedCounts);
   }
 
   async #startSyncHost() {
@@ -270,6 +280,108 @@ export class CopioApp extends LitElement {
       notify.error('Failed to rename document');
     }
   }
+
+  async handleRowTagsChange(e) {
+    const { id, tags } = e.detail || {};
+    if (!id) return;
+    try {
+      await this.docRepo.setDocTags(id, tags || []);
+      this.#refreshDocs();
+      notify.success('Updated tags');
+    } catch (err) {
+      console.error('Failed to update tags:', err);
+      notify.error('Failed to update tags');
+    }
+  }
+
+  handleFilterTag = (e) => {
+    const tag = e.detail?.tag || '';
+    this.selectedTag = this.selectedTag.toLowerCase() === tag.toLowerCase() ? '' : tag;
+  };
+
+  handleOpenLibraryPicker = (e) => {
+    const dialog = this.querySelector('copio-add-edit-dialog');
+    const copioImages = dialog?.querySelector('copio-images');
+    const excludePageIds =
+      e.detail?.excludePageIds ||
+      (copioImages?.images || []).map((p) => p?.id).filter(Boolean);
+    const picker = this.querySelector('copio-library-picker-dialog');
+    if (picker) {
+      picker.open({
+        items: this.docRepo.listLibraryPages(),
+        excludePageIds,
+      });
+    }
+  };
+
+  handleLibrarySelectPages = async (e) => {
+    const pages = e.detail?.pages || [];
+    if (pages.length === 0) return;
+    const dialog = this.querySelector('copio-add-edit-dialog');
+    if (dialog && typeof dialog.appendExternalPages === 'function') {
+      await dialog.appendExternalPages(pages, { silent: true });
+      const copioImages = dialog.querySelector('copio-images');
+      if (copioImages) {
+        const nextCounts = { ...copioImages.sharedCounts };
+        for (const p of pages) {
+          if (p?.id) {
+            nextCounts[p.id] = Math.max(2, this.docRepo.getPageRefCount(p.id) + 1);
+          }
+        }
+        copioImages.sharedCounts = nextCounts;
+      }
+      notify.success(`Linked ${pages.length} page${pages.length !== 1 ? 's' : ''} from library`);
+    }
+  };
+
+  handleAddToCollectionRequest = async (e) => {
+    const page = e.detail?.page;
+    if (!page?.id) return;
+    // Ensure page is persisted in shared pool before linking into another collection
+    if (typeof this.docRepo.adapter?.saveSharedPage === 'function') {
+      await this.docRepo.adapter.saveSharedPage(page.id, page);
+    }
+    this.addToCollectionPage = page;
+    await this.updateComplete;
+    const dialog = this.querySelector('.add-to-collection-dialog');
+    if (dialog && typeof dialog.show === 'function') {
+      await dialog.show();
+    }
+  };
+
+  handleLinkPageToCollection = async (targetDocId) => {
+    const page = this.addToCollectionPage;
+    if (!page?.id || !targetDocId) return;
+    try {
+      const { added } = await this.docRepo.addExistingPageToDoc(targetDocId, page.id);
+      const targetDoc = this.docRepo.getDocSync(targetDocId);
+      const targetName = targetDoc?.name || 'collection';
+      this.#refreshDocs();
+
+      // Update shared badge count in open editor if present
+      const copioImages = this.querySelector('copio-add-edit-dialog copio-images');
+      if (copioImages) {
+        copioImages.sharedCounts = {
+          ...copioImages.sharedCounts,
+          [page.id]: this.docRepo.getPageRefCount(page.id),
+        };
+      }
+
+      if (added) {
+        notify.success(`Linked page to "${targetName}"`);
+      } else {
+        notify.info(`Page is already in "${targetName}"`);
+      }
+    } catch (err) {
+      console.error('Failed to link page to collection:', err);
+      notify.error('Failed to link page to collection');
+    }
+    const dialog = this.querySelector('.add-to-collection-dialog');
+    if (dialog && typeof dialog.hide === 'function') {
+      dialog.hide();
+    }
+    this.addToCollectionPage = null;
+  };
 
   async handleRowDelete(e) {
     const id = e.detail?.id;
@@ -648,15 +760,58 @@ export class CopioApp extends LitElement {
       `;
     }
 
+    const allEntries = Object.entries(this.docsData);
+    const allTags = this.docRepo.listAllTags();
+    const activeTag = this.selectedTag && allTags.some((t) => t.toLowerCase() === this.selectedTag.toLowerCase())
+      ? this.selectedTag
+      : '';
+    const filteredEntries = activeTag
+      ? allEntries.filter(([, doc]) =>
+          (doc.tags || []).some((t) => t.toLowerCase() === activeTag.toLowerCase()),
+        )
+      : allEntries;
+
     return html`
-      ${Object.entries(this.docsData).map(
+      ${allTags.length > 0
+        ? html`
+            <div
+              class="tag-filter-bar"
+              style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 768px; margin: 0 auto; padding: 8px 12px; border-bottom: 1px solid #e2e8f0;"
+            >
+              <button
+                class="tag-filter-pill ${!activeTag ? 'active' : ''}"
+                style="appearance: none; border: 1px solid ${!activeTag ? '#0284c7' : '#cbd5e1'}; background: ${!activeTag ? '#0284c7' : '#f8fafc'}; color: ${!activeTag ? '#fff' : '#334155'}; border-radius: 999px; padding: 3px 10px; font-size: 0.78rem; cursor: pointer;"
+                @click=${() => (this.selectedTag = '')}
+              >
+                All (${allEntries.length})
+              </button>
+              ${allTags.map((tag) => {
+                const isActive = activeTag.toLowerCase() === tag.toLowerCase();
+                return html`
+                  <button
+                    class="tag-filter-pill ${isActive ? 'active' : ''}"
+                    data-tag=${tag}
+                    style="appearance: none; border: 1px solid ${isActive ? '#0284c7' : '#cbd5e1'}; background: ${isActive ? '#0284c7' : '#f8fafc'}; color: ${isActive ? '#fff' : '#334155'}; border-radius: 999px; padding: 3px 10px; font-size: 0.78rem; cursor: pointer;"
+                    @click=${() => (this.selectedTag = isActive ? '' : tag)}
+                  >
+                    #${tag}
+                  </button>
+                `;
+              })}
+            </div>
+          `
+        : ''}
+      ${filteredEntries.map(
         ([id, doc]) => html`
           <copio-row
             id=${id}
             name=${doc.name}
             .pages=${doc.pages || []}
+            .tags=${doc.tags || []}
             @doc:edit=${this.handleRowEdit}
             @doc:rename=${this.handleRowRename}
+            @doc:tags-change=${this.handleRowTagsChange}
+            @doc:filter-tag=${this.handleFilterTag}
             @doc:view=${this.handleRowView}
             @doc:extract-ocr=${this.handleRowExtractOcr}
             @doc:delete=${this.handleRowDelete}
@@ -718,6 +873,9 @@ export class CopioApp extends LitElement {
           @dialog:save=${this.handleAddEditSave}
           @dialog:close=${this.handleAddEditHide}
           @dialog:scan-with-phone=${this.handleDialogScanWithPhone}
+          @dialog:open-library-picker=${this.handleOpenLibraryPicker}
+          @copio:open-library-picker=${this.handleOpenLibraryPicker}
+          @copio:add-to-collection=${this.handleAddToCollectionRequest}
           @copio:ocr-page=${this.handleOcrPage}
         ></copio-add-edit-dialog>
 
@@ -757,6 +915,45 @@ export class CopioApp extends LitElement {
       <copio-doc-ocr-dialog
         @note:save=${this.handleOcrSaveNote}
       ></copio-doc-ocr-dialog>
+
+      <copio-library-picker-dialog
+        @library:select-pages=${this.handleLibrarySelectPages}
+      ></copio-library-picker-dialog>
+
+      <sl-dialog
+        label="Add Page to Collection"
+        class="add-to-collection-dialog"
+        style="--width: min(92%, 440px)"
+        @sl-after-hide=${() => (this.addToCollectionPage = null)}
+      >
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          ${Object.entries(this.docsData || {}).length === 0
+            ? html`<div style="color: #64748b; font-size: 0.9rem;">No collections available yet.</div>`
+            : Object.entries(this.docsData).map(([docId, doc]) => {
+                const alreadyIn = (doc.pages || []).some(
+                  (p) => p?.id && p.id === this.addToCollectionPage?.id,
+                );
+                return html`
+                  <sl-button
+                    variant=${alreadyIn ? 'default' : 'primary'}
+                    outline=${!alreadyIn}
+                    ?disabled=${alreadyIn}
+                    style="width: 100%;"
+                    @click=${() => this.handleLinkPageToCollection(docId)}
+                  >
+                    ${doc.name || 'Untitled Document'} ${alreadyIn ? '(Already included)' : ''}
+                  </sl-button>
+                `;
+              })}
+        </div>
+        <sl-button
+          slot="footer"
+          variant="default"
+          @click=${() => this.querySelector('.add-to-collection-dialog')?.hide()}
+        >
+          Close
+        </sl-button>
+      </sl-dialog>
     `;
   }
 }

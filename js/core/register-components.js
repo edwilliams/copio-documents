@@ -7,6 +7,7 @@ import '../routes/doc/copio-carousel.js';
 import '../routes/ocr/copio-doc-ocr-dialog.js';
 import '../routes/sync/copio-sync-dialog.js';
 import '../routes/handoff/copio-handoff-dialog.js';
+import '../routes/library/copio-library-picker-dialog.js';
 import '../routes/add-edit/copio-add-edit-dialog.js';
 import { setAssetBase } from '../../vendor/copio-sdk/cdn.js';
 
@@ -56,6 +57,7 @@ await Promise.allSettled([
   customElements.whenDefined('copio-doc-ocr-dialog'),
   customElements.whenDefined('copio-sync-dialog'),
   customElements.whenDefined('copio-handoff-dialog'),
+  customElements.whenDefined('copio-library-picker-dialog'),
   customElements.whenDefined('copio-add-edit-dialog'),
 ]);
 

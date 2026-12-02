@@ -5,8 +5,11 @@ export class CopioRow extends LitElement {
   static properties = {
     name: { type: String },
     pages: { type: Array },
+    tags: { type: Array },
     isRenaming: { type: Boolean, state: true },
     renameValue: { type: String, state: true },
+    isEditingTags: { type: Boolean, state: true },
+    tagsValue: { type: String, state: true },
     ocr: { type: Boolean },
     pdf: { type: Boolean },
   };
@@ -15,8 +18,11 @@ export class CopioRow extends LitElement {
     super();
     this.name = '';
     this.pages = [];
+    this.tags = [];
     this.isRenaming = false;
     this.renameValue = '';
+    this.isEditingTags = false;
+    this.tagsValue = '';
     this.ocr = true;
     this.pdf = true;
   }
@@ -73,6 +79,29 @@ export class CopioRow extends LitElement {
       font-size: 0.8rem;
       color: #64748b;
       margin-top: 2px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .doc-tags {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .doc-tag {
+      display: inline-flex;
+      align-items: center;
+      background: #e0f2fe;
+      color: #0369a1;
+      border-radius: 999px;
+      padding: 1px 7px;
+      font-size: 0.72rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .doc-tag:hover {
+      background: #bae6fd;
     }
     .rename-container {
       display: flex;
@@ -95,8 +124,8 @@ export class CopioRow extends LitElement {
   `;
 
   #handleWrapperClick(e) {
-    if (this.isRenaming) return;
-    if (e.target.closest('sl-dropdown') || e.target.closest('.rename-container')) return;
+    if (this.isRenaming || this.isEditingTags) return;
+    if (e.target.closest('sl-dropdown') || e.target.closest('.rename-container') || e.target.closest('.doc-tag')) return;
     this.handleView();
   }
 
@@ -105,11 +134,77 @@ export class CopioRow extends LitElement {
     const selected = e.detail?.item?.value;
     if (selected === 'delete') this.handleDelete();
     if (selected === 'rename') this.startRename();
+    if (selected === 'tags') this.startEditTags();
     if (selected === 'edit') this.handleEdit();
     if (selected === 'extract-ocr') this.handleExtractOcr();
     if (selected === 'download') this.handleDownload();
     if (selected === 'download-images') this.handleDownloadImages();
     if (selected === 'download-markdown') this.handleDownloadMarkdown();
+  }
+
+  startEditTags(e) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    this.isRenaming = false;
+    this.tagsValue = (this.tags || []).join(', ');
+    this.isEditingTags = true;
+    this.updateComplete.then(() => {
+      const input = this.shadowRoot.querySelector('.tags-input');
+      if (input) input.focus();
+    });
+  }
+
+  cancelEditTags(e) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    this.isEditingTags = false;
+    this.tagsValue = (this.tags || []).join(', ');
+  }
+
+  commitEditTags(e) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const parsed = (this.tagsValue || '')
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    this.tags = parsed;
+    this.isEditingTags = false;
+    this.dispatchEvent(
+      new CustomEvent('doc:tags-change', {
+        bubbles: true,
+        composed: false,
+        detail: { id: this.getAttribute('id'), tags: parsed },
+      }),
+    );
+  }
+
+  handleTagsKeyDown(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      this.commitEditTags();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      this.cancelEditTags();
+    }
+  }
+
+  handleTagClick(e, tag) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.dispatchEvent(
+      new CustomEvent('doc:filter-tag', {
+        bubbles: true,
+        composed: false,
+        detail: { tag },
+      }),
+    );
   }
 
   startRename(e) {
@@ -234,12 +329,51 @@ export class CopioRow extends LitElement {
                     ></sl-icon-button>
                   </div>
                 `
-              : html`
-                  <div class="doc-title">${this.name || 'Untitled Document'}</div>
-                  <div class="doc-page-count">
-                    ${this.pageCount} ${this.pageCount === 1 ? 'page' : 'pages'}
-                  </div>
-                `}
+              : this.isEditingTags
+                ? html`
+                    <div class="rename-container" @click=${(e) => e.stopPropagation()}>
+                      <sl-input
+                        class="tags-input"
+                        size="small"
+                        placeholder="Tags (comma-separated)"
+                        .value=${this.tagsValue}
+                        @sl-input=${(e) => (this.tagsValue = e.target.value)}
+                        @keydown=${this.handleTagsKeyDown}
+                      ></sl-input>
+                      <sl-icon-button
+                        name="check-lg"
+                        label="Save tags"
+                        @click=${this.commitEditTags}
+                      ></sl-icon-button>
+                      <sl-icon-button
+                        name="x-lg"
+                        label="Cancel tags"
+                        @click=${this.cancelEditTags}
+                      ></sl-icon-button>
+                    </div>
+                  `
+                : html`
+                    <div class="doc-title">${this.name || 'Untitled Document'}</div>
+                    <div class="doc-page-count">
+                      <span>${this.pageCount} ${this.pageCount === 1 ? 'page' : 'pages'}</span>
+                      ${(this.tags || []).length > 0
+                        ? html`
+                            <span class="doc-tags">
+                              ${this.tags.map(
+                                (tag) => html`
+                                  <span
+                                    class="doc-tag"
+                                    title="Filter by ${tag}"
+                                    @click=${(e) => this.handleTagClick(e, tag)}
+                                    >#${tag}</span
+                                  >
+                                `,
+                              )}
+                            </span>
+                          `
+                        : ''}
+                    </div>
+                  `}
           </div>
         </div>
 
@@ -255,6 +389,10 @@ export class CopioRow extends LitElement {
             <sl-menu-item value="rename">
               <sl-icon slot="prefix" name="pencil"></sl-icon>
               Rename
+            </sl-menu-item>
+            <sl-menu-item value="tags">
+              <sl-icon slot="prefix" name="list"></sl-icon>
+              Manage Tags
             </sl-menu-item>
             ${this.ocr !== false
               ? html`

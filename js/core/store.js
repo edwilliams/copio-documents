@@ -3,6 +3,7 @@ import { createMergeableIndexedDbPersister } from '../adapters/storage/indexeddb
 
 export const store = createMergeableStore();
 store.setTable('docs', {});
+store.setTable('pages', {});
 
 export const persister = createMergeableIndexedDbPersister(store, 'copio-db');
 persister.startAutoLoad();
