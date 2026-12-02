@@ -4,8 +4,16 @@ import { setAssetBase } from '../vendor/copio-sdk/cdn.js';
 setAssetBase(new URL('../vendor/copio-sdk/', import.meta.url).href);
 
 describe('Copio Documents — Vendor SDK Integration', () => {
-  it('registers <copio-scanner> custom element from vendor/copio-sdk/cdn.js', () => {
+  it('registers <copio-scanner> and <copio-handoff> custom elements from vendor/copio-sdk/cdn.js', () => {
     expect(customElements.get('copio-scanner')).to.be.a('function');
+    expect(customElements.get('copio-handoff')).to.be.a('function');
+  });
+
+  it('mounts <copio-handoff> with encapsulated shadow DOM', () => {
+    const handoff = document.createElement('copio-handoff');
+    document.body.appendChild(handoff);
+    expect(handoff.shadowRoot).to.exist;
+    document.body.removeChild(handoff);
   });
 
   it('mounts <copio-scanner> with encapsulated shadow DOM', () => {

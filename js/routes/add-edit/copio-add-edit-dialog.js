@@ -164,6 +164,26 @@ export class CopioAddEditDialog extends LitElement {
     }
   };
 
+  #handleScanWithPhoneClick = () => {
+    const inputId = this.querySelector('.dialog-add-edit-input-id');
+    const inputName = this.querySelector('.dialog-add-edit-input-name');
+    this.dispatchEvent(
+      new CustomEvent('dialog:scan-with-phone', {
+        bubbles: true,
+        composed: false,
+        detail: {
+          docId: inputId?.value || null,
+          docName: inputName?.value?.trim() || '',
+        },
+      }),
+    );
+  };
+
+  async appendExternalPages(pages, { silent = false } = {}) {
+    if (!Array.isArray(pages) || pages.length === 0) return;
+    await this.#applyScannedPages(pages, { silent });
+  }
+
   #showScanner = () => {
     const scannerHost = this.querySelector('.modal-scanner-host');
     const copioImages = this.querySelector('copio-images');
@@ -429,18 +449,32 @@ export class CopioAddEditDialog extends LitElement {
             placeholder="id"
             style="display: none"
           ></sl-input>
-          <div class="dialog-name-field" style="max-width: 320px">
-            <sl-input
-              class="dialog-add-edit-input-name"
-              placeholder="Enter name of document or image"
-              @sl-input=${this.#handleNameInput}
-            ></sl-input>
-            <div
-              class="dialog-name-error"
-              style="color: #ef4444; font-size: 0.8rem; margin-top: 4px; display: none;"
-            >
-              Please enter a document name
+          <div
+            class="dialog-name-row"
+            style="display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;"
+          >
+            <div class="dialog-name-field" style="flex: 1 1 240px; max-width: 340px;">
+              <sl-input
+                class="dialog-add-edit-input-name"
+                placeholder="Enter name of document or image"
+                @sl-input=${this.#handleNameInput}
+              ></sl-input>
+              <div
+                class="dialog-name-error"
+                style="color: #ef4444; font-size: 0.8rem; margin-top: 4px; display: none;"
+              >
+                Please enter a document name
+              </div>
             </div>
+            <sl-button
+              size="small"
+              variant="default"
+              class="btn-scan-with-phone"
+              @click=${this.#handleScanWithPhoneClick}
+            >
+              <sl-icon slot="prefix" name="phone"></sl-icon>
+              Scan with Phone
+            </sl-button>
           </div>
 
           <!-- Scanner beneath title -->
@@ -450,6 +484,7 @@ export class CopioAddEditDialog extends LitElement {
               mode="batch"
               aspect="a4"
               features="crop rotate filter ocr export"
+              handoff="false"
             ></copio-scanner>
           </div>
 

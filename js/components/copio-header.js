@@ -68,11 +68,16 @@ export class CopioHeader extends LitElement {
   }
 
   #handleSelect(e) {
-    if (e.detail.item.value === 'link-device') {
+    const value = e.detail?.item?.value || e.detail?.item?.getAttribute?.('value');
+    if (value === 'scan-with-phone') {
+      this.dispatchEvent(new CustomEvent('header:scan-with-phone', { bubbles: true, composed: false }));
+      return;
+    }
+    if (value === 'link-device') {
       this.dispatchEvent(new CustomEvent('header:link-device', { bubbles: true, composed: false }));
       return;
     }
-    if (e.detail.item.value === 'clear-cache') {
+    if (value === 'clear-cache') {
       this.dispatchEvent(new CustomEvent('header:clear-cache', { bubbles: true, composed: false }));
     }
   }
@@ -89,7 +94,14 @@ export class CopioHeader extends LitElement {
               style="font-size: 1.5rem; color: white;"
             ></sl-icon-button>
             <sl-menu @sl-select=${this.#handleSelect}>
-              <sl-menu-item value="link-device">Link another device</sl-menu-item>
+              <sl-menu-item value="scan-with-phone">
+                <sl-icon slot="prefix" name="phone"></sl-icon>
+                Scan with Phone
+              </sl-menu-item>
+              <sl-menu-item value="link-device">
+                <sl-icon slot="prefix" name="qr-code-scan"></sl-icon>
+                Link another device
+              </sl-menu-item>
               <sl-menu-item value="clear-cache">Clear cache &amp; update</sl-menu-item>
               <sl-divider></sl-divider>
               <sl-menu-item disabled>
