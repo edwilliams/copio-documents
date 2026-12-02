@@ -305,6 +305,32 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
             width: scaledWidth,
             height: scaledHeight,
           });
+
+          // Embed invisible searchable OCR text layer when available on the page
+          const searchableText =
+            typeof page.ocrText === 'string'
+              ? page.ocrText.trim()
+              : typeof page.ocr?.text === 'string'
+                ? page.ocr.text.trim()
+                : '';
+          if (searchableText) {
+            try {
+              doc.save();
+              if (typeof doc.fillOpacity === 'function') {
+                doc.fillOpacity(0);
+              }
+              doc
+                .font('Helvetica')
+                .fontSize(8)
+                .text(cleanText(searchableText), x, y, {
+                  width: Math.max(10, scaledWidth),
+                  height: Math.max(10, scaledHeight),
+                });
+              doc.restore();
+            } catch (ocrLayerErr) {
+              console.warn('Failed to embed OCR text layer in PDF:', ocrLayerErr);
+            }
+          }
         }
       }
 

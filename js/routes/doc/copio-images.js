@@ -32,6 +32,7 @@ export class CopioImages extends HTMLElement {
   #activeCameraStream = null;
   #ocr = true;
   #pdf = true;
+  #sharedCounts = {};
 
   constructor() {
     super();
@@ -212,6 +213,20 @@ export class CopioImages extends HTMLElement {
           position: absolute;
           top: 4px;
           right: 4px;
+        }
+        .shared-badge {
+          position: absolute;
+          top: 4px;
+          left: 4px;
+          background: rgba(2, 132, 199, 0.92);
+          color: #fff;
+          font-size: 0.65rem;
+          font-weight: 600;
+          padding: 2px 6px;
+          border-radius: 999px;
+          pointer-events: none;
+          line-height: 1.2;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
         }
         img {
           width: 100%;
@@ -537,6 +552,12 @@ export class CopioImages extends HTMLElement {
 
     const imageHtml = this.#images
       .map((item, index) => {
+        const sharedCount = this.#sharedCounts?.[item.id] || 0;
+        const isShared = sharedCount > 1;
+        const sharedBadgeHtml = isShared
+          ? `<span class="shared-badge" title="Shared across ${sharedCount} collections">Shared · ${sharedCount}</span>`
+          : '';
+
         if (item.type === 'markdown') {
           const title = item.name || 'Markdown Note';
           const snippet = (item.content || '').slice(0, 120);
@@ -548,12 +569,14 @@ export class CopioImages extends HTMLElement {
                 </div>
                 <div class="markdown-card-body">${snippet}</div>
               </div>
+              ${sharedBadgeHtml}
               <sl-dropdown class="image-menu" data-index="${index}">
                 <sl-button slot="trigger" variant="default" size="small" circle>
                   <sl-icon name="three-dots-vertical"></sl-icon>
                 </sl-button>
                 <sl-menu>
                   <sl-menu-item value="edittext">Edit Text</sl-menu-item>
+                  <sl-menu-item value="add-to-collection">Add to Collection...</sl-menu-item>
                   <sl-menu-item value="download">Download Markdown</sl-menu-item>
                   <sl-divider></sl-divider>
                   <sl-menu-item value="delete">Delete</sl-menu-item>
@@ -567,6 +590,7 @@ export class CopioImages extends HTMLElement {
         return `
           <div class="image-wrapper" data-index="${index}">
             <img src="${item.src}" draggable="false">
+            ${sharedBadgeHtml}
             <sl-dropdown class="image-menu" data-index="${index}">
               <sl-button slot="trigger" variant="default" size="small" circle>
                 <sl-icon name="three-dots-vertical"></sl-icon>
@@ -588,6 +612,8 @@ export class CopioImages extends HTMLElement {
                   <sl-icon slot="prefix" name="arrow-counterclockwise"></sl-icon>
                   Reset to Original
                 </sl-menu-item>
+                <sl-divider></sl-divider>
+                <sl-menu-item value="add-to-collection">Add to Collection...</sl-menu-item>
                 <sl-menu-item value="showdata">Show Data</sl-menu-item>
                 <sl-menu-item value="download">Download Image</sl-menu-item>
                 <sl-divider></sl-divider>
@@ -610,6 +636,9 @@ export class CopioImages extends HTMLElement {
       <button class="add-btn add-note-btn" title="New blank note" aria-label="New blank note">
         <sl-icon name="file-earmark-plus"></sl-icon>
       </button>
+      <button class="add-btn add-library-btn" title="Reuse existing page from library" aria-label="Reuse from library">
+        <sl-icon name="images"></sl-icon>
+      </button>
     `;
 
     const addImageBtn = container.querySelector('.add-image-btn');
@@ -630,6 +659,18 @@ export class CopioImages extends HTMLElement {
     if (addNoteBtn) {
       addNoteBtn.onclick = () => {
         this.addBlankNote();
+      };
+    }
+
+    const addLibraryBtn = container.querySelector('.add-library-btn');
+    if (addLibraryBtn) {
+      addLibraryBtn.onclick = () => {
+        this.dispatchEvent(
+          new CustomEvent('copio:open-library-picker', {
+            bubbles: true,
+            composed: true,
+          }),
+        );
       };
     }
 
@@ -666,6 +707,18 @@ export class CopioImages extends HTMLElement {
         } else if (action === 'showdata') {
           dropdown.hide();
           this.showImageData(index);
+        } else if (action === 'add-to-collection') {
+          dropdown.hide();
+          this.dispatchEvent(
+            new CustomEvent('copio:add-to-collection', {
+              bubbles: true,
+              composed: true,
+              detail: {
+                page: this.#images[index],
+                pageIndex: index,
+              },
+            }),
+          );
         } else if (action === 'edittext') {
           dropdown.hide();
           this.openTextDialog(index);
@@ -1035,6 +1088,17 @@ export class CopioImages extends HTMLElement {
     } catch (err) {
       console.error('Failed to import files:', err);
       notify.error('Failed to import files');
+    }
+  }
+
+  get sharedCounts() {
+    return this.#sharedCounts;
+  }
+
+  set sharedCounts(val) {
+    this.#sharedCounts = val && typeof val === 'object' ? { ...val } : {};
+    if (this.#isInitialized) {
+      this.#renderGrid();
     }
   }
 

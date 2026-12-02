@@ -192,7 +192,19 @@ export class SyncManager {
         added = await this.#target.importDocs(rows);
       } else if (typeof this.#target?.transaction === 'function') {
         const rows = data?.type === 'legacy' ? data.docs : data;
+        const pageRows = data?.type === 'legacy' ? data.pages : null;
         this.#target.transaction(() => {
+          if (pageRows && typeof pageRows === 'object') {
+            for (const [pageId, pageRow] of Object.entries(pageRows)) {
+              if (pageRow && typeof pageRow === 'object') {
+                const rowData =
+                  typeof pageRow.data === 'string'
+                    ? pageRow
+                    : { data: JSON.stringify(pageRow) };
+                this.#target.setRow('pages', pageId, rowData);
+              }
+            }
+          }
           for (const [id, row] of Object.entries(rows || {})) {
             if (!this.#target.hasRow('docs', id)) added++;
             this.#target.setRow('docs', id, row);
@@ -227,6 +239,9 @@ export class SyncManager {
           payload = {
             type: 'legacy',
             docs: this.#target.getTable('docs'),
+            ...(typeof this.#target.hasTable === 'function' && this.#target.hasTable('pages')
+              ? { pages: this.#target.getTable('pages') }
+              : {}),
           };
         } else {
           payload = {};

@@ -65,6 +65,7 @@ export function createMergeableIndexedDbPersister(store, dbName = 'copio-db') {
         }
         if (typeof store.getTable === 'function') {
           tStore.put({ k: 'docs', v: store.getTable('docs') });
+          tStore.put({ k: 'pages', v: store.getTable('pages') });
         }
 
         tx.oncomplete = () => {
@@ -111,8 +112,18 @@ export function createMergeableIndexedDbPersister(store, dbName = 'copio-db') {
               if (tReq.result && tReq.result.v && typeof store.setTable === 'function') {
                 store.setTable('docs', tReq.result.v);
               }
-              db.close();
-              resolve(false);
+              const pReq = tStore.get('pages');
+              pReq.onsuccess = () => {
+                if (pReq.result && pReq.result.v && typeof store.setTable === 'function') {
+                  store.setTable('pages', pReq.result.v);
+                }
+                db.close();
+                resolve(false);
+              };
+              pReq.onerror = () => {
+                db.close();
+                resolve(false);
+              };
             };
             tReq.onerror = () => {
               db.close();
