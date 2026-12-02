@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { LitElement, html, css } from '../../lib/lit-core.min.js';
+import '../../components/copio-tag-input.js';
 
 export class CopioRow extends LitElement {
   static properties = {
@@ -9,7 +10,7 @@ export class CopioRow extends LitElement {
     isRenaming: { type: Boolean, state: true },
     renameValue: { type: String, state: true },
     isEditingTags: { type: Boolean, state: true },
-    tagsValue: { type: String, state: true },
+    editingTags: { type: Array, state: true },
     ocr: { type: Boolean },
     pdf: { type: Boolean },
   };
@@ -22,7 +23,7 @@ export class CopioRow extends LitElement {
     this.isRenaming = false;
     this.renameValue = '';
     this.isEditingTags = false;
-    this.tagsValue = '';
+    this.editingTags = [];
     this.ocr = true;
     this.pdf = true;
   }
@@ -110,7 +111,8 @@ export class CopioRow extends LitElement {
       width: 100%;
       max-width: 320px;
     }
-    .rename-container sl-input {
+    .rename-container sl-input,
+    .rename-container copio-tag-input {
       flex: 1;
     }
     button {
@@ -148,7 +150,7 @@ export class CopioRow extends LitElement {
       e.stopPropagation();
     }
     this.isRenaming = false;
-    this.tagsValue = (this.tags || []).join(', ');
+    this.editingTags = Array.isArray(this.tags) ? [...this.tags] : [];
     this.isEditingTags = true;
     this.updateComplete.then(() => {
       const input = this.shadowRoot.querySelector('.tags-input');
@@ -162,7 +164,7 @@ export class CopioRow extends LitElement {
       e.stopPropagation();
     }
     this.isEditingTags = false;
-    this.tagsValue = (this.tags || []).join(', ');
+    this.editingTags = Array.isArray(this.tags) ? [...this.tags] : [];
   }
 
   commitEditTags(e) {
@@ -170,17 +172,19 @@ export class CopioRow extends LitElement {
       e.preventDefault();
       e.stopPropagation();
     }
-    const parsed = (this.tagsValue || '')
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
-    this.tags = parsed;
+    const input = this.shadowRoot?.querySelector('.tags-input');
+    const nextTags =
+      typeof input?.commitDraft === 'function'
+        ? input.commitDraft()
+        : [...(this.editingTags || [])];
+    this.tags = nextTags;
+    this.editingTags = [...nextTags];
     this.isEditingTags = false;
     this.dispatchEvent(
       new CustomEvent('doc:tags-change', {
         bubbles: true,
         composed: false,
-        detail: { id: this.getAttribute('id'), tags: parsed },
+        detail: { id: this.getAttribute('id'), tags: nextTags },
       }),
     );
   }
@@ -332,14 +336,13 @@ export class CopioRow extends LitElement {
               : this.isEditingTags
                 ? html`
                     <div class="rename-container" @click=${(e) => e.stopPropagation()}>
-                      <sl-input
+                      <copio-tag-input
                         class="tags-input"
-                        size="small"
-                        placeholder="Tags (comma-separated)"
-                        .value=${this.tagsValue}
-                        @sl-input=${(e) => (this.tagsValue = e.target.value)}
+                        placeholder="Add tag..."
+                        .tags=${this.editingTags}
+                        @tags-change=${(e) => (this.editingTags = e.detail.tags)}
                         @keydown=${this.handleTagsKeyDown}
-                      ></sl-input>
+                      ></copio-tag-input>
                       <sl-icon-button
                         name="check-lg"
                         label="Save tags"

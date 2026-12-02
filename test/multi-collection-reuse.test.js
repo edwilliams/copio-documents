@@ -7,6 +7,7 @@ import { exportDocumentAsPdf } from '../js/services/export-utils.js';
 import '../js/routes/library/copio-library-picker-dialog.js';
 import '../js/routes/doc/copio-images.js';
 import '../js/routes/home/copio-row.js';
+import '../js/components/copio-tag-input.js';
 import '../js/components/copio-app.js';
 
 function createSamplePngDataUrl() {
@@ -284,7 +285,7 @@ describe('CPO-096: Multi-collection page reuse & tagging', () => {
       expect((await repo.getDoc(d1.id)).tags).to.deep.equal(['guitar']);
     });
 
-    it('renders shared badge and forks a page independently in <copio-images>', async () => {
+    it('renders shared badge without Make Copy menu item in <copio-images>', async () => {
       const imagesEl = document.createElement('copio-images');
       fixture.appendChild(imagesEl);
 
@@ -296,11 +297,36 @@ describe('CPO-096: Multi-collection page reuse & tagging', () => {
       const badge = imagesEl.shadowRoot.querySelector('.shared-badge');
       expect(badge).to.exist;
       expect(badge.textContent).to.include('Shared · 3');
+      expect(imagesEl.shadowRoot.querySelector('sl-menu-item[value="fork"]')).to.be.null;
+    });
 
-      const forked = imagesEl.forkPage(0);
-      expect(forked.id).to.not.equal('p-1');
-      expect(imagesEl.images[0].id).to.equal(forked.id);
-      expect(imagesEl.shadowRoot.querySelector('.shared-badge')).to.be.null;
+    it('creates removable tag pills inside <copio-tag-input> and removes them on × click', async () => {
+      const tagInput = document.createElement('copio-tag-input');
+      tagInput.tags = ['guitar'];
+      fixture.appendChild(tagInput);
+      await tagInput.updateComplete;
+
+      let pills = tagInput.shadowRoot.querySelectorAll('.tag-pill');
+      expect(pills).to.have.lengthOf(1);
+      expect(pills[0].dataset.tag).to.equal('guitar');
+
+      const input = tagInput.shadowRoot.querySelector('.tag-text-input');
+      input.value = 'chords';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await tagInput.updateComplete;
+
+      expect(tagInput.tags).to.deep.equal(['guitar', 'chords']);
+      pills = tagInput.shadowRoot.querySelectorAll('.tag-pill');
+      expect(pills).to.have.lengthOf(2);
+
+      // Remove 'guitar' pill by clicking its × button
+      const removeBtn = pills[0].querySelector('.tag-pill-remove');
+      removeBtn.click();
+      await tagInput.updateComplete;
+
+      expect(tagInput.tags).to.deep.equal(['chords']);
+      expect(tagInput.shadowRoot.querySelectorAll('.tag-pill')).to.have.lengthOf(1);
     });
 
     it('selects and emits library pages from <copio-library-picker-dialog>', async () => {
@@ -360,7 +386,20 @@ describe('CPO-096: Multi-collection page reuse & tagging', () => {
       });
       row.startEditTags();
       await row.updateComplete;
-      row.tagsValue = 'guitar, chords, alice';
+      const tagInput = row.shadowRoot.querySelector('.tags-input');
+      expect(tagInput).to.exist;
+      await tagInput.updateComplete;
+
+      // Remove 'scales' via pill × and add 'alice'
+      const scalesPill = tagInput.shadowRoot.querySelector('.tag-pill[data-tag="scales"]');
+      scalesPill.querySelector('.tag-pill-remove').click();
+      await tagInput.updateComplete;
+
+      const textInput = tagInput.shadowRoot.querySelector('.tag-text-input');
+      textInput.value = 'chords, alice';
+      textInput.dispatchEvent(new Event('input', { bubbles: true }));
+      await tagInput.updateComplete;
+
       row.commitEditTags();
       expect(tagsChangeDetail).to.deep.equal({
         id: 'doc-tags-1',

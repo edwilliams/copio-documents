@@ -1,6 +1,7 @@
 import '../components/copio-app.js';
 import '../components/copio-loader.js';
 import '../components/copio-header.js';
+import '../components/copio-tag-input.js';
 import '../routes/home/copio-row.js';
 import '../routes/doc/copio-images.js';
 import '../routes/doc/copio-carousel.js';
@@ -51,6 +52,7 @@ await Promise.allSettled([
   customElements.whenDefined('copio-app'),
   customElements.whenDefined('copio-loader'),
   customElements.whenDefined('copio-header'),
+  customElements.whenDefined('copio-tag-input'),
   customElements.whenDefined('copio-row'),
   customElements.whenDefined('copio-images'),
   customElements.whenDefined('copio-carousel'),

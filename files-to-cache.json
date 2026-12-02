@@ -29,6 +29,7 @@
   "js/components/copio-app.js",
   "js/components/copio-header.js",
   "js/components/copio-loader.js",
+  "js/components/copio-tag-input.js",
   "js/core/register-components.js",
   "js/core/router.js",
   "js/core/store.js",

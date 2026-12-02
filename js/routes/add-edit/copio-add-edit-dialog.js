@@ -2,6 +2,7 @@
 import { LitElement, html } from '../../lib/lit-core.min.js';
 import { randomId } from '../../utils/utils.js';
 import { notify } from '../../services/notify.js';
+import '../../components/copio-tag-input.js';
 
 export class CopioAddEditDialog extends LitElement {
   #scannerInitialized = false;
@@ -250,7 +251,10 @@ export class CopioAddEditDialog extends LitElement {
 
     if (inputId) inputId.value = '';
     if (inputName) inputName.value = '';
-    if (inputTags) inputTags.value = '';
+    if (inputTags) {
+      inputTags.tags = [];
+      inputTags.draft = '';
+    }
     if (copioImages) {
       copioImages.images = [];
       copioImages.sharedCounts = {};
@@ -276,9 +280,17 @@ export class CopioAddEditDialog extends LitElement {
       this.#handleSave();
       return;
     }
-    // Don't intercept Enter from text inputs or textareas
+    // Don't intercept Enter from text inputs, textareas, or tag input
     const tag = e.target?.tagName;
-    if (tag === 'TEXTAREA' || tag === 'SL-TEXTAREA' || tag === 'INPUT' || tag === 'SL-INPUT') return;
+    if (
+      tag === 'TEXTAREA' ||
+      tag === 'SL-TEXTAREA' ||
+      tag === 'INPUT' ||
+      tag === 'SL-INPUT' ||
+      tag === 'COPIO-TAG-INPUT'
+    ) {
+      return;
+    }
     if (e.target?.tagName === 'SL-BUTTON' || e.target?.tagName === 'BUTTON') return;
     e.preventDefault();
     this.#handleSave();
@@ -334,7 +346,8 @@ export class CopioAddEditDialog extends LitElement {
     inputId.value = id;
     inputName.value = name;
     if (inputTags) {
-      inputTags.value = Array.isArray(tags) ? tags.join(', ') : '';
+      inputTags.tags = Array.isArray(tags) ? [...tags] : [];
+      inputTags.draft = '';
     }
 
     // For editing an existing doc: show copio-images preview thumbnails, hide scanner by default
@@ -444,10 +457,12 @@ export class CopioAddEditDialog extends LitElement {
 
     const id = inputId?.value || randomId();
     const inputTags = this.querySelector('.dialog-add-edit-input-tags');
-    const tags = (inputTags?.value || '')
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
+    const tags =
+      typeof inputTags?.commitDraft === 'function'
+        ? inputTags.commitDraft()
+        : Array.isArray(inputTags?.tags)
+          ? [...inputTags.tags]
+          : [];
 
     this.dispatchEvent(new CustomEvent('dialog:save', {
       bubbles: true,
@@ -514,11 +529,10 @@ export class CopioAddEditDialog extends LitElement {
           </div>
 
           <div style="margin-top: 0.5rem; margin-bottom: 0.5rem;">
-            <sl-input
-              size="small"
+            <copio-tag-input
               class="dialog-add-edit-input-tags"
-              placeholder="Tags (comma-separated, e.g. guitar, chords, alice)"
-            ></sl-input>
+              placeholder="Add tags (press Enter or comma)..."
+            ></copio-tag-input>
           </div>
 
           <!-- Scanner beneath title -->

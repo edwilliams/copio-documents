@@ -577,7 +577,6 @@ export class CopioImages extends HTMLElement {
                 <sl-menu>
                   <sl-menu-item value="edittext">Edit Text</sl-menu-item>
                   <sl-menu-item value="add-to-collection">Add to Collection...</sl-menu-item>
-                  ${isShared ? `<sl-menu-item value="fork">Make Copy for This Collection</sl-menu-item>` : ''}
                   <sl-menu-item value="download">Download Markdown</sl-menu-item>
                   <sl-divider></sl-divider>
                   <sl-menu-item value="delete">Delete</sl-menu-item>
@@ -615,7 +614,6 @@ export class CopioImages extends HTMLElement {
                 </sl-menu-item>
                 <sl-divider></sl-divider>
                 <sl-menu-item value="add-to-collection">Add to Collection...</sl-menu-item>
-                ${isShared ? `<sl-menu-item value="fork">Make Copy for This Collection</sl-menu-item>` : ''}
                 <sl-menu-item value="showdata">Show Data</sl-menu-item>
                 <sl-menu-item value="download">Download Image</sl-menu-item>
                 <sl-divider></sl-divider>
@@ -721,9 +719,6 @@ export class CopioImages extends HTMLElement {
               },
             }),
           );
-        } else if (action === 'fork') {
-          dropdown.hide();
-          this.forkPage(index);
         } else if (action === 'edittext') {
           dropdown.hide();
           this.openTextDialog(index);
@@ -1094,18 +1089,6 @@ export class CopioImages extends HTMLElement {
       console.error('Failed to import files:', err);
       notify.error('Failed to import files');
     }
-  }
-
-  forkPage(index) {
-    const page = this.#images[index];
-    if (!page) return null;
-    const cloned = JSON.parse(JSON.stringify(page));
-    const forked = { ...cloned, id: randomId() };
-    this.#images[index] = forked;
-    this.#sharedCounts = { ...this.#sharedCounts, [forked.id]: 1 };
-    this.#renderGrid();
-    notify.success('Made an independent copy for this collection');
-    return forked;
   }
 
   get sharedCounts() {
