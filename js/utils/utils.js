@@ -1,4 +1,5 @@
 import exifr from '../lib/exifr.js';
+import { normalizeAnnotations } from './annotations.js';
 
 export async function extractExif(file) {
   try {
@@ -181,11 +182,11 @@ export function getCroppedSrc(cropper, originalSrc = '') {
 /**
  * Normalizes an edit stack object.
  * @param {Object} [edits]
- * @returns {{ crop: { x: number, y: number, width: number, height: number } | null, rotation: number, filter: string }}
+ * @returns {{ crop: { x: number, y: number, width: number, height: number } | null, rotation: number, filter: string, annotations: Array<any> }}
  */
 export function normalizeEdits(edits) {
   if (!edits || typeof edits !== 'object') {
-    return { crop: null, rotation: 0, filter: 'none' };
+    return { crop: null, rotation: 0, filter: 'none', annotations: [] };
   }
   const crop = (edits.crop && typeof edits.crop === 'object' && edits.crop.width > 0 && edits.crop.height > 0)
     ? {
@@ -197,18 +198,19 @@ export function normalizeEdits(edits) {
     : null;
   const rotation = ((Math.round(edits.rotation || 0) % 360) + 360) % 360;
   const filter = (edits.filter === 'bw') ? 'bw' : 'none';
-  return { crop, rotation, filter };
+  const annotations = normalizeAnnotations(edits.annotations);
+  return { crop, rotation, filter, annotations };
 }
 
 /**
- * Checks whether an edit stack contains any active transformations.
+ * Checks whether an edit stack contains any active transformations or annotations.
  * @param {Object} [edits]
  * @returns {boolean}
  */
 export function hasActiveEdits(edits) {
   if (!edits) return false;
   const n = normalizeEdits(edits);
-  return !!(n.crop || n.rotation !== 0 || n.filter !== 'none');
+  return !!(n.crop || n.rotation !== 0 || n.filter !== 'none' || n.annotations.length > 0);
 }
 
 /**
@@ -282,7 +284,7 @@ export function renderEditsToCanvas(imgOrCanvas, edits) {
 export function applyEdits(originalSrc, edits) {
   if (!originalSrc) return Promise.resolve('');
   const norm = normalizeEdits(edits);
-  if (!hasActiveEdits(norm)) {
+  if (!norm.crop && norm.rotation === 0 && norm.filter === 'none') {
     return Promise.resolve(originalSrc);
   }
 

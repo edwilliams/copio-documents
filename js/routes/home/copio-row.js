@@ -139,6 +139,7 @@ export class CopioRow extends LitElement {
     if (selected === 'tags') this.startEditTags();
     if (selected === 'edit') this.handleEdit();
     if (selected === 'extract-ocr') this.handleExtractOcr();
+    if (selected === 'export-packet') this.handleExportPacket();
     if (selected === 'download') this.handleDownload();
     if (selected === 'download-images') this.handleDownloadImages();
     if (selected === 'download-markdown') this.handleDownloadMarkdown();
@@ -287,6 +288,11 @@ export class CopioRow extends LitElement {
     this.dispatchEvent(new CustomEvent('doc:edit', { bubbles: true, composed: false, detail }));
   }
 
+  handleExportPacket() {
+    const detail = { id: this.getAttribute('id') };
+    this.dispatchEvent(new CustomEvent('doc:export-packet', { bubbles: true, composed: false, detail }));
+  }
+
   handleDownload() {
     const detail = { id: this.getAttribute('id') };
     this.dispatchEvent(new CustomEvent('doc:download', { bubbles: true, composed: false, detail }));
@@ -412,6 +418,14 @@ export class CopioRow extends LitElement {
             <sl-divider></sl-divider>
             ${this.pdf !== false
               ? html`
+                  <sl-menu-item
+                    value="export-packet"
+                    ?disabled=${this.pageCount === 0}
+                    title=${this.pageCount === 0 ? 'Document is empty' : 'Share or export as Lesson/Field Packet PDF'}
+                  >
+                    <sl-icon slot="prefix" name="box-arrow-up"></sl-icon>
+                    Share / Export Packet...
+                  </sl-menu-item>
                   <sl-menu-item
                     value="download"
                     ?disabled=${this.pageCount === 0}

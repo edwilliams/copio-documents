@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { LitElement, html } from '../lib/lit-core.min.js';
 import { router } from '../core/router.js';
-import { randomId } from '../utils/utils.js';
+import { randomId, normalizeEdits } from '../utils/utils.js';
 import { docRepository } from '../services/doc-repository.js';
 import { exportDocumentAsPdf, exportDocumentAsImages, exportDocumentAsMarkdown } from '../services/export-utils.js';
 import { SyncManager } from '../services/sync-service.js';
@@ -441,6 +441,79 @@ export class CopioApp extends LitElement {
     exportDocumentAsMarkdown(docName, pages);
   }
 
+  async handleExportPacketRequest(e) {
+    const detail = e.detail || {};
+    const docId = detail.docId || detail.id;
+    let doc = null;
+    if (docId) {
+      doc = this.docRepo.getDocSync(docId) || (await this.docRepo.getDoc(docId));
+    }
+    const pages = doc?.pages || detail.pages || [];
+    const docName = doc?.name || detail.docName || 'Document Packet';
+    const tags = doc?.tags || [];
+    const packetDialog = this.querySelector('copio-packet-dialog');
+    if (packetDialog && typeof packetDialog.open === 'function') {
+      await packetDialog.open({ docId: docId || '', docName, pages, tags });
+    }
+  }
+
+  async handleAnnotatePage(e) {
+    const { docId: eventDocId, page, pageIndex = 0, source = 'carousel' } = e.detail || {};
+    if (!page || page.type === 'markdown' || !page.src) return;
+
+    let docId = eventDocId || '';
+    if (!docId) {
+      const currentPath = router.getHashPath();
+      const match = currentPath.match(/^\/doc\/([^/]+)/);
+      if (match) docId = match[1];
+    }
+
+    const annotateDialog = this.querySelector('copio-annotate-dialog');
+    if (annotateDialog && typeof annotateDialog.open === 'function') {
+      await annotateDialog.open({ docId, page, pageIndex, source });
+    }
+  }
+
+  async handleAnnotateSave(e) {
+    const { docId, pageId, source, annotations } = e.detail || {};
+    if (!pageId) return;
+
+    if (source === 'draft') {
+      const copioImages = this.querySelector('copio-add-edit-dialog copio-images');
+      if (copioImages && typeof copioImages.setPageAnnotations === 'function') {
+        copioImages.setPageAnnotations(pageId, annotations);
+        notify.success('Updated page annotations');
+      }
+      return;
+    }
+
+    if (!docId) return;
+    try {
+      const doc = this.docRepo.getDocSync(docId) || (await this.docRepo.getDoc(docId));
+      const existingPage = doc?.pages?.find((p) => p?.id === pageId);
+      if (!existingPage) return;
+
+      const nextEdits = {
+        ...normalizeEdits(existingPage.edits),
+        annotations: annotations || [],
+      };
+      await this.docRepo.updatePage(docId, pageId, { edits: nextEdits });
+      this.#refreshDocs();
+
+      const refreshedDoc = this.docRepo.getDocSync(docId) || (await this.docRepo.getDoc(docId));
+      if (refreshedDoc && this.showCarousel) {
+        const carousel = this.querySelector('copio-carousel');
+        if (carousel && carousel.docId === docId) {
+          carousel.images = [...(refreshedDoc.pages || [])];
+        }
+      }
+      notify.success('Saved page annotations');
+    } catch (err) {
+      console.error('Failed to save page annotations:', err);
+      notify.error('Failed to save page annotations');
+    }
+  }
+
   // Document OCR Handlers
   async handleRowExtractOcr(e) {
     const id = e.detail?.id;
@@ -815,6 +888,7 @@ export class CopioApp extends LitElement {
             @doc:view=${this.handleRowView}
             @doc:extract-ocr=${this.handleRowExtractOcr}
             @doc:delete=${this.handleRowDelete}
+            @doc:export-packet=${this.handleExportPacketRequest}
             @doc:download=${this.handleRowDownload}
             @doc:download-images=${this.handleRowDownloadImages}
             @doc:download-markdown=${this.handleRowDownloadMarkdown}
@@ -876,6 +950,7 @@ export class CopioApp extends LitElement {
           @dialog:open-library-picker=${this.handleOpenLibraryPicker}
           @copio:open-library-picker=${this.handleOpenLibraryPicker}
           @copio:add-to-collection=${this.handleAddToCollectionRequest}
+          @copio:annotate-page=${this.handleAnnotatePage}
           @copio:ocr-page=${this.handleOcrPage}
         ></copio-add-edit-dialog>
 
@@ -894,7 +969,9 @@ export class CopioApp extends LitElement {
         style="display: ${this.showCarousel ? 'block' : 'none'}"
         @dialog:close=${this.handleCarouselClose}
         @doc:scan-with-phone=${this.handleCarouselScanWithPhone}
+        @copio:annotate-page=${this.handleAnnotatePage}
         @copio:ocr-page=${this.handleOcrPage}
+        @doc:export-packet=${this.handleExportPacketRequest}
         @doc:download-pdf=${this.handleCarouselDownloadPdf}
         @doc:download-images=${this.handleCarouselDownloadImages}
         @doc:download-markdown=${this.handleCarouselDownloadMarkdown}
@@ -915,6 +992,12 @@ export class CopioApp extends LitElement {
       <copio-doc-ocr-dialog
         @note:save=${this.handleOcrSaveNote}
       ></copio-doc-ocr-dialog>
+
+      <copio-annotate-dialog
+        @annotate:save=${this.handleAnnotateSave}
+      ></copio-annotate-dialog>
+
+      <copio-packet-dialog></copio-packet-dialog>
 
       <copio-library-picker-dialog
         @library:select-pages=${this.handleLibrarySelectPages}

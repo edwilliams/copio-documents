@@ -1,6 +1,12 @@
 import { renderPdfPagesToDataUrls } from '../utils/pdf-utils.js';
 import { notify } from './notify.js';
 import { loadPdfKit, loadJsZip, loadMarked } from '../utils/module-loader.js';
+import {
+  normalizeAnnotations,
+  renderAnnotationsToCanvas,
+  compositeAnnotatedImage,
+  extractAnnotationText,
+} from '../utils/annotations.js';
 
 /**
  * Clean text from markdown formatting and emojis for PDF kit rendering.
@@ -150,6 +156,137 @@ export async function renderMarkdownToPageDataUrls(page) {
 }
 
 /**
+ * Renders a clean A4 cover sheet for Lesson / Field Packet PDF exports (CPO-097).
+ */
+function renderPacketCoverPage(doc, { title, subtitle, tags, pages }) {
+  const A4_WIDTH = 595.28;
+  const margin = 48;
+  const contentWidth = A4_WIDTH - margin * 2;
+
+  doc.addPage({ size: 'A4', margin });
+
+  // Top accent bar
+  doc.rect(0, 0, A4_WIDTH, 10).fill('#0284c7');
+
+  // Brand eyebrow
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(9.5)
+    .fillColor('#0284c7')
+    .text('COPIO PACKET', margin, 44, { characterSpacing: 1.5 });
+
+  // Packet Title
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(26)
+    .fillColor('#0f172a')
+    .text(cleanText(title || 'Document Packet'), margin, 68, { width: contentWidth });
+
+  if (subtitle && subtitle.trim()) {
+    doc.moveDown(0.4);
+    doc
+      .font('Helvetica')
+      .fontSize(12.5)
+      .fillColor('#475569')
+      .text(cleanText(subtitle), { width: contentWidth, lineGap: 3 });
+  }
+
+  doc.moveDown(0.8);
+
+  // Metadata summary
+  const dateStr = new Date().toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+  const imageCount = pages.filter((p) => p.type !== 'markdown').length;
+  const noteCount = pages.filter((p) => p.type === 'markdown').length;
+  const summaryParts = [];
+  if (imageCount > 0) summaryParts.push(`${imageCount} scanned ${imageCount === 1 ? 'sheet' : 'sheets'}`);
+  if (noteCount > 0) summaryParts.push(`${noteCount} ${noteCount === 1 ? 'note' : 'notes'}`);
+
+  doc
+    .font('Helvetica')
+    .fontSize(10.5)
+    .fillColor('#64748b')
+    .text(`${dateStr}${summaryParts.length ? `  •  ${summaryParts.join(' · ')}` : ''}`, {
+      width: contentWidth,
+    });
+
+  if (Array.isArray(tags) && tags.length > 0) {
+    doc.moveDown(0.4);
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(10)
+      .fillColor('#0369a1')
+      .text(tags.map((t) => `#${cleanText(t)}`).join('   '), { width: contentWidth });
+  }
+
+  // Divider
+  doc.moveDown(1);
+  const divY = doc.y;
+  doc.strokeColor('#cbd5e1').lineWidth(1).moveTo(margin, divY).lineTo(A4_WIDTH - margin, divY).stroke();
+  doc.y = divY + 18;
+
+  // Table of Contents
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(12)
+    .fillColor('#0f172a')
+    .text('Contents', margin, doc.y);
+  doc.moveDown(0.5);
+
+  pages.forEach((p, idx) => {
+    if (doc.y > 760) return;
+    const isMd = p.type === 'markdown';
+    const annCount = !isMd ? normalizeAnnotations(p.edits?.annotations).length : 0;
+    const label = isMd
+      ? cleanText(p.name || `Markdown Note ${idx + 1}`)
+      : cleanText(p.name || `Scanned Sheet ${idx + 1}`);
+    const meta = isMd
+      ? 'Markdown Note'
+      : annCount > 0
+        ? `Scanned Sheet (${annCount} ${annCount === 1 ? 'annotation' : 'annotations'})`
+        : 'Scanned Sheet';
+
+    doc
+      .font('Helvetica')
+      .fontSize(10.5)
+      .fillColor('#334155')
+      .text(`${idx + 1}. ${label}`, margin, doc.y, { continued: true, width: contentWidth });
+    doc
+      .font('Helvetica')
+      .fontSize(9.5)
+      .fillColor('#64748b')
+      .text(`  —  ${meta}`);
+    doc.moveDown(0.25);
+  });
+}
+
+/**
+ * Draws a subtle footer with packet title and page number on the current PDF page.
+ */
+function drawPageFooter(doc, label, pageNum, totalPages) {
+  const A4_WIDTH = 595.28;
+  const A4_HEIGHT = 841.89;
+  const prevBottom = doc.page.margins.bottom;
+  doc.save();
+  doc.page.margins.bottom = 0;
+  doc
+    .font('Helvetica')
+    .fontSize(8.5)
+    .fillColor('#64748b')
+    .text(
+      `${cleanText(label || 'Document')}  —  Page ${pageNum} of ${totalPages}`,
+      36,
+      A4_HEIGHT - 22,
+      { width: A4_WIDTH - 72, align: 'center', lineBreak: false },
+    );
+  doc.page.margins.bottom = prevBottom;
+  doc.restore();
+}
+
+/**
  * Export document pages as a PDF file download.
  * @param {string} docName
  * @param {Array<any>} pages
@@ -157,10 +294,23 @@ export async function renderMarkdownToPageDataUrls(page) {
  * @param {Function} [options.onProgress] - Callback invoked per page: (done, total) => void
  * @param {boolean} [options.showProgress=true] - Whether to show progress toast in UI
  * @param {boolean} [options.download=true] - Whether to trigger browser download
+ * @param {boolean} [options.includeAnnotations=true] - Whether to bake edits.annotations into exported pages
+ * @param {Object} [options.packet] - Optional Lesson/Field Packet configuration
  * @returns {Promise<Blob|undefined>}
  */
 export async function exportDocumentAsPdf(docName, pages, options = {}) {
-  const { onProgress, showProgress = true, download = true } = options;
+  const {
+    onProgress,
+    showProgress = true,
+    download = true,
+    includeAnnotations = true,
+    packet = null,
+  } = options;
+  const effectiveTitle = (packet?.title || docName || 'document').trim() || 'document';
+  const bakeAnnotations =
+    packet && typeof packet.includeAnnotations === 'boolean'
+      ? packet.includeAnnotations
+      : includeAnnotations !== false;
   if (!pages || pages.length === 0) {
     notify.warning('No images to export');
     return;
@@ -172,7 +322,7 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
   try {
     if (showProgress && total > 1) {
       progress = await notify.progress({
-        message: `Exporting "${docName || 'document'}.pdf"...`,
+        message: `Exporting "${effectiveTitle}.pdf"...`,
         total,
         done: 0,
       });
@@ -221,10 +371,10 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `${docName || 'document'}.pdf`;
+            a.download = `${effectiveTitle}.pdf`;
             a.click();
             setTimeout(() => URL.revokeObjectURL(url), 10000);
-            notify.success(`Exported "${docName || 'document'}.pdf"`);
+            notify.success(`Exported "${effectiveTitle}.pdf"`);
           }
           progress?.close();
           if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -233,10 +383,10 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
                 bubbles: true,
                 composed: true,
                 detail: {
-                  type: 'pdf',
+                  type: packet ? 'packet-pdf' : 'pdf',
                   format: 'pdf',
                   blob,
-                  docName: docName || 'document',
+                  docName: effectiveTitle,
                 },
               }),
             );
@@ -251,12 +401,24 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
 
     let pagesAdded = 0;
 
+    if (packet?.includeCover) {
+      renderPacketCoverPage(doc, {
+        title: effectiveTitle,
+        subtitle: packet.subtitle || '',
+        tags: packet.tags || [],
+        pages,
+      });
+    }
+
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i];
       const done = i + 1;
 
       if (page.type === 'markdown') {
         renderMarkdownToPdf(doc, page.content);
+        if (packet?.includePageNumbers) {
+          drawPageFooter(doc, effectiveTitle, done, total);
+        }
         pagesAdded++;
       } else {
         const img = new Image();
@@ -270,12 +432,15 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
         });
 
         if (img.width && img.height) {
+          const pageAnnotations = bakeAnnotations
+            ? normalizeAnnotations(page.edits?.annotations)
+            : [];
           let imageSrc = page.src;
           const isPdfKitNative =
             typeof imageSrc === 'string' &&
             /^data:image\/(jpeg|jpg|png);base64,/i.test(imageSrc);
 
-          if (!isPdfKitNative) {
+          if (!isPdfKitNative || pageAnnotations.length > 0) {
             const canvas = document.createElement('canvas');
             canvas.width = img.naturalWidth || img.width;
             canvas.height = img.naturalHeight || img.height;
@@ -284,6 +449,9 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
               ctx.fillStyle = '#ffffff';
               ctx.fillRect(0, 0, canvas.width, canvas.height);
               ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              if (pageAnnotations.length > 0) {
+                renderAnnotationsToCanvas(ctx, canvas.width, canvas.height, pageAnnotations);
+              }
               imageSrc = canvas.toDataURL('image/jpeg', 0.92);
             }
           }
@@ -291,28 +459,32 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
           doc.addPage({ size: 'A4' });
           pagesAdded++;
 
+          const bottomReserve = packet?.includePageNumbers ? 32 : 0;
+          const usableHeight = A4_HEIGHT - bottomReserve;
           const scaleX = A4_WIDTH / img.width;
-          const scaleY = A4_HEIGHT / img.height;
+          const scaleY = usableHeight / img.height;
           const scale = Math.min(scaleX, scaleY);
 
           const scaledWidth = img.width * scale;
           const scaledHeight = img.height * scale;
 
           const x = (A4_WIDTH - scaledWidth) / 2;
-          const y = (A4_HEIGHT - scaledHeight) / 2;
+          const y = (usableHeight - scaledHeight) / 2;
 
           doc.image(imageSrc, x, y, {
             width: scaledWidth,
             height: scaledHeight,
           });
 
-          // Embed invisible searchable OCR text layer when available on the page
-          const searchableText =
+          // Embed invisible searchable OCR + text callout layer when available on the page
+          const ocrText =
             typeof page.ocrText === 'string'
               ? page.ocrText.trim()
               : typeof page.ocr?.text === 'string'
                 ? page.ocr.text.trim()
                 : '';
+          const calloutText = pageAnnotations.length > 0 ? extractAnnotationText(pageAnnotations) : '';
+          const searchableText = [ocrText, calloutText].filter(Boolean).join('\n').trim();
           if (searchableText) {
             try {
               doc.save();
@@ -330,6 +502,10 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
             } catch (ocrLayerErr) {
               console.warn('Failed to embed OCR text layer in PDF:', ocrLayerErr);
             }
+          }
+
+          if (packet?.includePageNumbers) {
+            drawPageFooter(doc, effectiveTitle, done, total);
           }
         }
       }
@@ -384,7 +560,7 @@ export async function exportDocumentAsPdf(docName, pages, options = {}) {
  * @returns {Promise<Blob|undefined>}
  */
 export async function exportDocumentAsImages(docName, pages, options = {}) {
-  const { onProgress, showProgress = true, download = true } = options;
+  const { onProgress, showProgress = true, download = true, includeAnnotations = true } = options;
   if (!pages || pages.length === 0) {
     notify.warning('No images to export');
     return;
@@ -399,28 +575,35 @@ export async function exportDocumentAsImages(docName, pages, options = {}) {
 
     if (pages.length === 1 && pages[0].type !== 'markdown') {
       const page = pages[0];
+      const pageAnnotations = includeAnnotations !== false
+        ? normalizeAnnotations(page.edits?.annotations)
+        : [];
+      const effectiveSrc = pageAnnotations.length > 0
+        ? await compositeAnnotatedImage(page.src, pageAnnotations)
+        : page.src;
+
       let ext = 'jpg';
-      if (page.src.startsWith('data:')) {
-        const match = page.src.match(/^data:(image\/[a-zA-Z+]+);base64,/);
+      if (effectiveSrc.startsWith('data:')) {
+        const match = effectiveSrc.match(/^data:(image\/[a-zA-Z+]+);base64,/);
         if (match && match[1].includes('png')) ext = 'png';
       }
 
-      let downloadUrl = page.src;
+      let downloadUrl = effectiveSrc;
       let shouldRevoke = false;
       let exportBlob = null;
 
-      if (!page.src.startsWith('data:') && !page.src.startsWith('blob:')) {
-        const response = await fetch(page.src);
+      if (!effectiveSrc.startsWith('data:') && !effectiveSrc.startsWith('blob:')) {
+        const response = await fetch(effectiveSrc);
         exportBlob = await response.blob();
         downloadUrl = URL.createObjectURL(exportBlob);
         shouldRevoke = true;
-      } else if (page.src.startsWith('data:')) {
+      } else if (effectiveSrc.startsWith('data:')) {
         try {
-          const response = await fetch(page.src);
+          const response = await fetch(effectiveSrc);
           exportBlob = await response.blob();
         } catch {
           // Fallback if fetch of data URI is restricted
-          exportBlob = new Blob([page.src], { type: `image/${ext}` });
+          exportBlob = new Blob([effectiveSrc], { type: `image/${ext}` });
         }
       }
 
@@ -481,7 +664,13 @@ export async function exportDocumentAsImages(docName, pages, options = {}) {
       if (page.type === 'markdown') {
         pageDataUrls = await renderMarkdownToPageDataUrls(page);
       } else {
-        pageDataUrls = [page.src];
+        const pageAnnotations = includeAnnotations !== false
+          ? normalizeAnnotations(page.edits?.annotations)
+          : [];
+        const src = pageAnnotations.length > 0
+          ? await compositeAnnotatedImage(page.src, pageAnnotations)
+          : page.src;
+        pageDataUrls = [src];
       }
 
       const padLen = Math.max(2, String(pages.length * pageDataUrls.length).length);
@@ -609,4 +798,103 @@ export function exportDocumentAsMarkdown(docName, pages) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   notify.success(`Exported "${safeName}.md"`);
+}
+
+/**
+ * Generates a Lesson / Field Packet Searchable PDF combining scanned handwritten sheets,
+ * non-destructive page annotations, and Markdown notes (CPO-097).
+ *
+ * @param {string} docName
+ * @param {Array<any>} pages
+ * @param {Object} [packetOptions]
+ * @param {string} [packetOptions.title]
+ * @param {string} [packetOptions.subtitle]
+ * @param {string[]} [packetOptions.tags]
+ * @param {boolean} [packetOptions.includeCover=true]
+ * @param {boolean} [packetOptions.includePageNumbers=true]
+ * @param {boolean} [packetOptions.includeAnnotations=true]
+ * @param {boolean} [packetOptions.download=true]
+ * @param {boolean} [packetOptions.showProgress=true]
+ * @param {Function} [packetOptions.onProgress]
+ * @returns {Promise<Blob|undefined>}
+ */
+export async function exportPacketAsPdf(docName, pages, packetOptions = {}) {
+  const {
+    title = docName || 'Document Packet',
+    subtitle = '',
+    tags = [],
+    includeCover = true,
+    includePageNumbers = true,
+    includeAnnotations = true,
+    download = true,
+    showProgress = true,
+    onProgress,
+  } = packetOptions;
+
+  return exportDocumentAsPdf(title, pages, {
+    download,
+    showProgress,
+    onProgress,
+    includeAnnotations,
+    packet: {
+      title,
+      subtitle,
+      tags,
+      includeCover,
+      includePageNumbers,
+      includeAnnotations,
+    },
+  });
+}
+
+/**
+ * Shares a generated Lesson / Field Packet PDF via the Web Share API when supported,
+ * falling back cleanly to a direct PDF download.
+ *
+ * @param {string} docName
+ * @param {Array<any>} pages
+ * @param {Object} [packetOptions]
+ * @returns {Promise<{ shared: boolean, blob: Blob|undefined }>}
+ */
+export async function sharePacketPdf(docName, pages, packetOptions = {}) {
+  const title = (packetOptions.title || docName || 'Document Packet').trim() || 'Document Packet';
+  const safeName = title.replace(/[/\\?%*:|"<>]/g, '_') || 'packet';
+  const blob = await exportPacketAsPdf(title, pages, {
+    ...packetOptions,
+    title,
+    download: false,
+  });
+
+  if (!blob) return { shared: false, blob: undefined };
+
+  try {
+    if (typeof File !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      const file = new File([blob], `${safeName}.pdf`, { type: 'application/pdf' });
+      const shareData = {
+        title,
+        text: packetOptions.subtitle || `Packet exported from Copio (${pages.length} pages)`,
+        files: [file],
+      };
+      if (typeof navigator.canShare !== 'function' || navigator.canShare(shareData)) {
+        await navigator.share(shareData);
+        notify.success(`Shared "${safeName}.pdf"`);
+        return { shared: true, blob };
+      }
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return { shared: false, blob };
+    }
+    console.warn('Web Share unavailable or failed, falling back to download:', err);
+  }
+
+  // Fallback to direct download
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeName}.pdf`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  notify.success(`Exported "${safeName}.pdf"`);
+  return { shared: false, blob };
 }
