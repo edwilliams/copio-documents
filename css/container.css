@@ -136,6 +136,24 @@ sl-button::part(base) {
   min-height: var(--copio-touch-target-min, 44px);
 }
 
+sl-button::part(base) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+sl-button::part(label) {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.25;
+}
+
+sl-button::part(prefix),
+sl-button::part(suffix) {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* 7. Container Query Breakpoints */
 
 /* --- Breakpoint 1: Compact Modal (<= 400px, e.g. 360x640, 400x800) --- */

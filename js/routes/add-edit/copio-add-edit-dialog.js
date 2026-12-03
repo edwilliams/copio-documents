@@ -117,8 +117,6 @@ export class CopioAddEditDialog extends LitElement {
 
   #commitScannedPages = (scannedPages, { silent = false } = {}) => {
     const copioImages = this.querySelector('copio-images');
-    const scannerHost = this.querySelector('.modal-scanner-host');
-    const toggleBtn = this.querySelector('.btn-toggle-scanner');
     const inputName = this.querySelector('.dialog-add-edit-input-name');
 
     const existing = copioImages?.images || [];
@@ -147,12 +145,7 @@ export class CopioAddEditDialog extends LitElement {
     }
 
     // Hide scanner once scan is complete, and show copio-images
-    if (scannerHost) {
-      scannerHost.style.display = 'none';
-    }
-    if (toggleBtn) {
-      toggleBtn.style.display = 'inline-flex';
-    }
+    this.#setScannerVisible(false);
 
     if (inputName && !inputName.value.trim()) {
       const dateStr = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -197,22 +190,45 @@ export class CopioAddEditDialog extends LitElement {
     await this.#applyScannedPages(pages, { silent });
   }
 
-  #showScanner = () => {
+  #setScannerVisible = (visible) => {
     const scannerHost = this.querySelector('.modal-scanner-host');
     const copioImages = this.querySelector('copio-images');
     const toggleBtn = this.querySelector('.btn-toggle-scanner');
+    const toggleIcon = this.querySelector('.btn-toggle-scanner-icon');
+    const toggleLabel = this.querySelector('.btn-toggle-scanner-label');
     const scanner = this.querySelector('copio-scanner');
 
-    if (scannerHost) scannerHost.style.display = 'block';
-    if (copioImages) copioImages.style.display = 'none';
-    if (toggleBtn) toggleBtn.style.display = 'none';
-    if (scanner) {
-      scanner.stage = 'viewfinder';
-      if (typeof scanner.clear === 'function') {
-        scanner.clear().catch(() => {});
-      }
+    if (scannerHost) scannerHost.style.display = visible ? 'block' : 'none';
+    if (copioImages) copioImages.style.display = visible ? 'none' : 'block';
+
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', visible ? 'true' : 'false');
+      toggleBtn.variant = visible ? 'primary' : 'default';
+      toggleBtn.outline = visible;
     }
-    this.#scannerDraftPages = [];
+    if (toggleIcon) {
+      toggleIcon.name = visible ? 'x-lg' : 'camera';
+    }
+    if (toggleLabel) {
+      const hasPages = (copioImages?.images?.length || 0) > 0;
+      toggleLabel.textContent = visible ? 'Hide Scanner' : hasPages ? 'Scan More' : 'Scan Pages';
+    }
+
+    if (visible) {
+      if (scanner) {
+        scanner.stage = 'viewfinder';
+        if (typeof scanner.clear === 'function') {
+          scanner.clear().catch(() => {});
+        }
+      }
+      this.#scannerDraftPages = [];
+    }
+  };
+
+  #toggleScanner = () => {
+    const scannerHost = this.querySelector('.modal-scanner-host');
+    const isVisible = scannerHost && scannerHost.style.display !== 'none';
+    this.#setScannerVisible(!isVisible);
   };
 
   #clearValidation = () => {
@@ -245,8 +261,6 @@ export class CopioAddEditDialog extends LitElement {
     const inputName = this.querySelector('.dialog-add-edit-input-name');
     const inputTags = this.querySelector('.dialog-add-edit-input-tags');
     const copioImages = this.querySelector('copio-images');
-    const scannerHost = this.querySelector('.modal-scanner-host');
-    const toggleBtn = this.querySelector('.btn-toggle-scanner');
     const scanner = this.querySelector('copio-scanner');
 
     if (inputId) inputId.value = '';
@@ -258,10 +272,8 @@ export class CopioAddEditDialog extends LitElement {
     if (copioImages) {
       copioImages.images = [];
       copioImages.sharedCounts = {};
-      copioImages.style.display = 'none';
     }
-    if (scannerHost) scannerHost.style.display = 'block';
-    if (toggleBtn) toggleBtn.style.display = 'none';
+    this.#setScannerVisible(false);
 
     this.#scannerDraftPages = [];
     if (scanner && typeof scanner.clear === 'function') {
@@ -296,33 +308,28 @@ export class CopioAddEditDialog extends LitElement {
     this.#handleSave();
   };
 
-  async open() {
+  async open({ openScanner = false } = {}) {
     await this.updateComplete;
     this.#initScanner();
     this.#clearValidation();
     const dialog = this.querySelector('.dialog-add-edit');
     if (!dialog) return;
 
-    // Show scanner beneath title, hide copio-images
-    const scannerHost = this.querySelector('.modal-scanner-host');
     const copioImages = this.querySelector('copio-images');
-    const toggleBtn = this.querySelector('.btn-toggle-scanner');
     const scanner = this.querySelector('copio-scanner');
 
-    if (scannerHost) scannerHost.style.display = 'block';
     if (copioImages) {
       copioImages.images = [];
-      copioImages.style.display = 'none';
+      copioImages.sharedCounts = {};
     }
-    if (toggleBtn) toggleBtn.style.display = 'none';
 
     this.#scannerDraftPages = [];
-    if (scanner) {
-      scanner.stage = 'viewfinder';
-      if (typeof scanner.clear === 'function') {
-        scanner.clear().catch(() => {});
-      }
+    if (scanner && typeof scanner.clear === 'function') {
+      scanner.clear().catch(() => {});
     }
+
+    // Start with scanner closed by default so users can immediately add Markdown notes or files
+    this.#setScannerVisible(Boolean(openScanner));
 
     await dialog.show();
     this.querySelector('.dialog-add-edit-input-name')?.focus();
@@ -339,8 +346,6 @@ export class CopioAddEditDialog extends LitElement {
     const inputName = this.querySelector('.dialog-add-edit-input-name');
     const inputTags = this.querySelector('.dialog-add-edit-input-tags');
     const copioImages = this.querySelector('copio-images');
-    const scannerHost = this.querySelector('.modal-scanner-host');
-    const toggleBtn = this.querySelector('.btn-toggle-scanner');
     const scanner = this.querySelector('copio-scanner');
 
     inputId.value = id;
@@ -351,8 +356,6 @@ export class CopioAddEditDialog extends LitElement {
     }
 
     // For editing an existing doc: show copio-images preview thumbnails, hide scanner by default
-    if (scannerHost) scannerHost.style.display = 'none';
-    if (toggleBtn) toggleBtn.style.display = 'inline-flex';
     if (scanner && typeof scanner.clear === 'function') {
       scanner.clear().catch(() => {});
     }
@@ -371,8 +374,8 @@ export class CopioAddEditDialog extends LitElement {
         name,
         content,
       }));
-      copioImages.style.display = 'block';
     }
+    this.#setScannerVisible(false);
 
     if (!dialog.open) {
       await dialog.show();
@@ -478,65 +481,70 @@ export class CopioAddEditDialog extends LitElement {
       <sl-dialog
         label="Add / Edit Document"
         class="dialog-add-edit"
-        style="--width: min(96%, 720px)"
+        style="--width: min(96%, 640px)"
         @sl-after-hide=${this.#handleHide}
         @keydown=${this.#handleKeydown}
       >
-        <div style="min-height: min(65cqh, 420px); min-height: 350px;">
+        <div class="dialog-add-edit-body">
           <sl-input
             disabled
             class="dialog-add-edit-input-id"
             placeholder="id"
             style="display: none"
           ></sl-input>
-          <div
-            class="dialog-name-row"
-            style="display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;"
-          >
-            <div class="dialog-name-field" style="flex: 1 1 240px; max-width: 340px;">
-              <sl-input
-                class="dialog-add-edit-input-name"
-                placeholder="Enter name of document or image"
-                @sl-input=${this.#handleNameInput}
-              ></sl-input>
-              <div
-                class="dialog-name-error"
-                style="color: #ef4444; font-size: 0.8rem; margin-top: 4px; display: none;"
-              >
-                Please enter a document name
-              </div>
-            </div>
-            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-              <sl-button
-                size="small"
-                variant="default"
-                class="btn-reuse-library"
-                @click=${this.#handleReuseLibraryClick}
-              >
-                <sl-icon slot="prefix" name="images"></sl-icon>
-                Reuse from Library
-              </sl-button>
-              <sl-button
-                size="small"
-                variant="default"
-                class="btn-scan-with-phone"
-                @click=${this.#handleScanWithPhoneClick}
-              >
-                <sl-icon slot="prefix" name="phone"></sl-icon>
-                Scan with Phone
-              </sl-button>
+
+          <div class="dialog-name-field">
+            <sl-input
+              class="dialog-add-edit-input-name"
+              placeholder="Enter name of document or image"
+              @sl-input=${this.#handleNameInput}
+            ></sl-input>
+            <div
+              class="dialog-name-error"
+              style="color: #ef4444; font-size: 0.8rem; margin-top: 4px; display: none;"
+            >
+              Please enter a document name
             </div>
           </div>
 
-          <div style="margin-top: 0.5rem; margin-bottom: 0.5rem;">
-            <copio-tag-input
-              class="dialog-add-edit-input-tags"
-              placeholder="Add tags (press Enter or comma)..."
-            ></copio-tag-input>
+          <copio-tag-input
+            class="dialog-add-edit-input-tags"
+            placeholder="Add tags (press Enter or comma)..."
+          ></copio-tag-input>
+
+          <div class="dialog-action-bar">
+            <sl-button
+              size="small"
+              variant="default"
+              class="btn-toggle-scanner"
+              aria-expanded="false"
+              @click=${this.#toggleScanner}
+            >
+              <sl-icon slot="prefix" class="btn-toggle-scanner-icon" name="camera"></sl-icon>
+              <span class="btn-toggle-scanner-label">Scan Pages</span>
+            </sl-button>
+            <sl-button
+              size="small"
+              variant="default"
+              class="btn-scan-with-phone"
+              @click=${this.#handleScanWithPhoneClick}
+            >
+              <sl-icon slot="prefix" name="phone"></sl-icon>
+              Scan with Phone
+            </sl-button>
+            <sl-button
+              size="small"
+              variant="default"
+              class="btn-reuse-library"
+              @click=${this.#handleReuseLibraryClick}
+            >
+              <sl-icon slot="prefix" name="images"></sl-icon>
+              Reuse from Library
+            </sl-button>
           </div>
 
-          <!-- Scanner beneath title -->
-          <div class="copio-scanner-host modal-scanner-host">
+          <!-- Collapsible Scanner (closed by default so users can jump straight to Markdown notes or files) -->
+          <div class="copio-scanner-host modal-scanner-host" style="display: none;">
             <copio-scanner
               class="dialog-copio-scanner"
               mode="batch"
@@ -546,35 +554,17 @@ export class CopioAddEditDialog extends LitElement {
             ></copio-scanner>
           </div>
 
-          <!-- Preview thumbnails shown after Complete Scan or when editing existing doc -->
-          <div style="margin-top: 1rem;">
-            <sl-button
-              size="small"
-              variant="default"
-              class="btn-toggle-scanner"
-              style="display: none; margin-bottom: 0.75rem;"
-              @click=${this.#showScanner}
-            >
-              <sl-icon slot="prefix" name="camera"></sl-icon>
-              Scan More Pages
-            </sl-button>
-
-            <copio-images
-              style="display: none;"
-            ></copio-images>
-          </div>
-
-          <br />
-
-          <sl-button
-            class="dialog-add-edit-savebtn"
-            style="width: 100%; margin-top: auto;"
-            slot="footer"
-            variant="primary"
-            @click=${this.#handleSave}
-            >Save</sl-button
-          >
+          <!-- Page grid + quick-add actions (images, camera, blank markdown note, library) -->
+          <copio-images></copio-images>
         </div>
+
+        <sl-button
+          class="dialog-add-edit-savebtn"
+          slot="footer"
+          variant="primary"
+          @click=${this.#handleSave}
+          >Save</sl-button
+        >
       </sl-dialog>
     `;
   }
