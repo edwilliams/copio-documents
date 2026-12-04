@@ -334,16 +334,23 @@ export class CopioImages extends HTMLElement {
         button.add-btn {
           width: 100%;
           aspect-ratio: 1;
-          font-size: 1.6rem;
-          border: 2px dashed #888;
-          border-radius: 4px;
+          font-size: 1.5rem;
+          border: 2px dashed #cbd5e1;
+          border-radius: 8px;
           background: none;
           cursor: pointer;
           display: flex;
+          flex-direction: column;
           align-items: center;
           justify-content: center;
+          gap: 0.35rem;
           color: #64748b;
           transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+        }
+        button.add-btn .add-btn-label {
+          font-size: 0.78rem;
+          font-weight: 500;
+          line-height: 1.2;
         }
         button.add-btn:hover {
           border-color: #3b82f6;
@@ -637,17 +644,13 @@ export class CopioImages extends HTMLElement {
 
     container.innerHTML = `
       ${imageHtml}
-      <button class="add-btn add-image-btn" title="Add image, PDF, or Markdown" aria-label="Add image or PDF">
+      <button class="add-btn add-image-btn" title="Add image, PDF, or Markdown" aria-label="Add file">
         <sl-icon name="plus-lg"></sl-icon>
-      </button>
-      <button class="add-btn add-camera-btn" title="Capture from camera" aria-label="Capture from camera">
-        <sl-icon name="camera"></sl-icon>
+        <span class="add-btn-label">Add File</span>
       </button>
       <button class="add-btn add-note-btn" title="New blank note" aria-label="New blank note">
         <sl-icon name="file-earmark-plus"></sl-icon>
-      </button>
-      <button class="add-btn add-library-btn" title="Reuse existing page from library" aria-label="Reuse from library">
-        <sl-icon name="images"></sl-icon>
+        <span class="add-btn-label">New Note</span>
       </button>
     `;
 
@@ -658,29 +661,10 @@ export class CopioImages extends HTMLElement {
       };
     }
 
-    const addCameraBtn = container.querySelector('.add-camera-btn');
-    if (addCameraBtn) {
-      addCameraBtn.onclick = () => {
-        this.shadowRoot.querySelector('.camera-input').click();
-      };
-    }
-
     const addNoteBtn = container.querySelector('.add-note-btn');
     if (addNoteBtn) {
       addNoteBtn.onclick = () => {
         this.addBlankNote();
-      };
-    }
-
-    const addLibraryBtn = container.querySelector('.add-library-btn');
-    if (addLibraryBtn) {
-      addLibraryBtn.onclick = () => {
-        this.dispatchEvent(
-          new CustomEvent('copio:open-library-picker', {
-            bubbles: true,
-            composed: true,
-          }),
-        );
       };
     }
 

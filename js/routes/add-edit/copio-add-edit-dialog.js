@@ -285,8 +285,9 @@ export class CopioAddEditDialog extends LitElement {
 
   #handleKeydown = (e) => {
     if (e.key !== 'Enter') return;
-    // Don't intercept Enter when a nested dialog/modal is open (note editor, cropper, etc.)
-    if (this.querySelector('sl-dialog[open]')) return;
+    // Don't intercept Enter when a nested dialog/modal inside copio-images is open (note editor, cropper, etc.)
+    const nestedOpenDialog = this.querySelector('copio-images')?.shadowRoot?.querySelector('sl-dialog[open]');
+    if (nestedOpenDialog) return;
     if (e.target?.classList?.contains('dialog-add-edit-input-name')) {
       e.preventDefault();
       this.#handleSave();
