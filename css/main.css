@@ -181,11 +181,17 @@ sl-button.btn-round::part(base) {
 .modal-scanner-host {
   position: relative;
   width: 100%;
-  height: min(400px, 50vh);
+  height: clamp(470px, 58vh, 540px);
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.15);
   background: #000;
+}
+
+@media (max-width: 455px) {
+  .modal-scanner-host {
+    height: min(420px, 54vh);
+  }
 }
 
 .modal-scanner-host copio-scanner {
