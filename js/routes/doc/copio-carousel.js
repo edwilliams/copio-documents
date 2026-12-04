@@ -56,9 +56,8 @@ export class CopioCarousel extends LitElement {
     }
     sl-carousel {
       position: absolute;
-      top: 0;
-      padding-top: 16px;
-      background: white;
+      inset: 0;
+      background: #f8fafc;
       z-index: 4;
       height: 100%;
       width: 100%;
@@ -72,7 +71,7 @@ export class CopioCarousel extends LitElement {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 56px 12px 16px 12px;
+      padding: 16px 12px 76px 12px;
       box-sizing: border-box;
       background: #f8fafc;
     }
@@ -86,7 +85,7 @@ export class CopioCarousel extends LitElement {
     .page-img {
       display: block;
       max-width: 100%;
-      max-height: calc(100vh - 88px);
+      max-height: calc(100vh - 96px);
       width: auto;
       height: auto;
       object-fit: contain;
@@ -103,97 +102,79 @@ export class CopioCarousel extends LitElement {
       height: 100%;
       display: block;
     }
-    .top-bar {
+    .viewer-dock {
       position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 56px;
+      bottom: max(16px, env(safe-area-inset-bottom, 16px));
+      left: 50%;
+      transform: translateX(-50%);
       z-index: 10;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      padding: 0 16px;
-      background: linear-gradient(to bottom, rgba(15, 23, 42, 0.85) 0%, rgba(15, 23, 42, 0.3) 80%, transparent 100%);
-      pointer-events: none;
+      gap: 6px;
+      max-width: calc(100% - 32px);
+      padding: 4px 6px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25);
       box-sizing: border-box;
     }
-    .top-bar > * {
-      pointer-events: auto;
-    }
-    .top-bar-left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-    .top-bar-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .back {
-      font-size: 26px;
-      cursor: pointer;
+    .back,
+    .export-btn {
       appearance: none;
-      background: rgba(15, 23, 42, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 8px;
-      color: white;
+      background: transparent;
+      border: none;
+      border-radius: 999px;
+      color: #f8fafc;
       width: 36px;
       height: 36px;
-      display: flex;
+      flex: 0 0 36px;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
+      cursor: pointer;
       transition: background 0.15s;
+      font-size: 18px;
+      padding: 0;
     }
-    .back:hover {
-      background: rgba(15, 23, 42, 0.9);
+    .back:hover,
+    .export-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
     }
     .doc-heading {
       color: #f8fafc;
-      font-size: 1.05rem;
-      font-weight: 600;
+      font-size: 0.875rem;
+      font-weight: 500;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 240px;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+      max-width: 180px;
+      padding: 0 4px;
     }
-    .ocr-btn, .export-btn, .handoff-btn, .annotate-btn {
-      background: rgba(15, 23, 42, 0.75);
-      backdrop-filter: blur(8px);
-      color: white;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 8px;
-      padding: 6px 12px;
-      height: 36px;
-      font-size: 13px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-      box-sizing: border-box;
-    }
-    .ocr-btn:hover, .export-btn:hover, .handoff-btn:hover, .annotate-btn:hover {
-      background: rgba(15, 23, 42, 0.95);
-      border-color: rgba(255, 255, 255, 0.4);
+    .page-counter {
+      color: rgba(248, 250, 252, 0.72);
+      font-size: 0.75rem;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      padding-right: 4px;
     }
     .annotate-count {
       background: #0284c7;
       color: #fff;
       font-size: 0.7rem;
       font-weight: 700;
-      padding: 1px 5px;
+      padding: 1px 6px;
       border-radius: 999px;
       line-height: 1.2;
+      margin-left: 6px;
     }
     .markdown-container {
       width: 100%;
       height: 100%;
       box-sizing: border-box;
-      padding: 60px 24px 24px 24px;
+      padding: 24px 24px 84px 24px;
       overflow-y: auto;
       background: #151f2a;
       color: #f8fafc;
@@ -383,80 +364,6 @@ export class CopioCarousel extends LitElement {
       : 0;
 
     return html`
-      <div class="top-bar">
-        <div class="top-bar-left">
-          <button class="back" @click=${this.handleBackClick} aria-label="Back">←</button>
-          <span class="doc-heading">${this.docName || 'Document'}</span>
-        </div>
-
-        <div class="top-bar-right">
-          ${isImagePage
-            ? html`
-                <button
-                  class="annotate-btn"
-                  @click=${this.handleAnnotateClick}
-                  aria-label="Annotate page"
-                >
-                  <sl-icon name="pencil"></sl-icon>
-                  <span>Annotate</span>
-                  ${activeAnnotationCount > 0
-                    ? html`<span class="annotate-count">${activeAnnotationCount}</span>`
-                    : ''}
-                </button>
-              `
-            : ''}
-
-          <button
-            class="handoff-btn"
-            @click=${this.handleScanWithPhoneClick}
-            aria-label="Scan with Phone"
-          >
-            <sl-icon name="phone"></sl-icon>
-            <span>Scan with Phone</span>
-          </button>
-
-          ${canOcr
-            ? html`
-                <button class="ocr-btn" @click=${this.handleOcrClick} aria-label="Extract text">
-                  <sl-icon name="card-text"></sl-icon>
-                  <span>Extract Text</span>
-                </button>
-              `
-            : ''}
-
-          <sl-dropdown>
-            <button slot="trigger" class="export-btn" aria-label="Export document">
-              <sl-icon name="box-arrow-up"></sl-icon>
-              <span>Export</span>
-              <sl-icon name="chevron-down" style="font-size: 0.75rem;"></sl-icon>
-            </button>
-            <sl-menu @sl-select=${this.handleExportSelect}>
-              ${this.pdf !== false
-                ? html`
-                    <sl-menu-item value="packet" ?disabled=${this.pageCount === 0}>
-                      <sl-icon slot="prefix" name="box-arrow-up"></sl-icon>
-                      Share / Export Packet...
-                    </sl-menu-item>
-                    <sl-divider></sl-divider>
-                    <sl-menu-item value="pdf" ?disabled=${this.pageCount === 0}>
-                      <sl-icon slot="prefix" name="file-earmark-pdf"></sl-icon>
-                      Download as PDF
-                    </sl-menu-item>
-                  `
-                : ''}
-              <sl-menu-item value="images" ?disabled=${this.pageCount === 0}>
-                <sl-icon slot="prefix" name="images"></sl-icon>
-                Download as Images (ZIP)
-              </sl-menu-item>
-              <sl-menu-item value="markdown" ?disabled=${!this.hasMarkdown}>
-                <sl-icon slot="prefix" name="markdown"></sl-icon>
-                Download as Markdown
-              </sl-menu-item>
-            </sl-menu>
-          </sl-dropdown>
-        </div>
-      </div>
-
       <sl-carousel
         class="sl-carousel"
         orientation="vertical"
@@ -464,6 +371,70 @@ export class CopioCarousel extends LitElement {
       >
         ${this.images.map((img) => this.renderItem(img))}
       </sl-carousel>
+
+      <div class="viewer-dock">
+        <button class="back" @click=${this.handleBackClick} aria-label="Back">
+          <sl-icon name="arrow-left"></sl-icon>
+        </button>
+
+        <span class="doc-heading">${this.docName || 'Document'}</span>
+
+        ${this.pageCount > 1
+          ? html`<span class="page-counter">${this.activeSlideIndex + 1}/${this.pageCount}</span>`
+          : ''}
+
+        <sl-dropdown placement="top-end" hoist>
+          <button slot="trigger" class="export-btn" aria-label="Document actions">
+            <sl-icon name="three-dots-vertical"></sl-icon>
+          </button>
+          <sl-menu @sl-select=${this.handleExportSelect}>
+            ${isImagePage
+              ? html`
+                  <sl-menu-item class="annotate-btn" value="annotate" @click=${this.handleAnnotateClick}>
+                    <sl-icon slot="prefix" name="pencil"></sl-icon>
+                    Annotate
+                    ${activeAnnotationCount > 0
+                      ? html`<span slot="suffix" class="annotate-count">${activeAnnotationCount}</span>`
+                      : ''}
+                  </sl-menu-item>
+                `
+              : ''}
+            ${canOcr
+              ? html`
+                  <sl-menu-item class="ocr-btn" value="ocr" @click=${this.handleOcrClick}>
+                    <sl-icon slot="prefix" name="card-text"></sl-icon>
+                    Extract Text
+                  </sl-menu-item>
+                `
+              : ''}
+            <sl-menu-item class="handoff-btn" value="handoff" @click=${this.handleScanWithPhoneClick}>
+              <sl-icon slot="prefix" name="phone"></sl-icon>
+              Scan with Phone
+            </sl-menu-item>
+            <sl-divider></sl-divider>
+            ${this.pdf !== false
+              ? html`
+                  <sl-menu-item value="packet" ?disabled=${this.pageCount === 0}>
+                    <sl-icon slot="prefix" name="box-arrow-up"></sl-icon>
+                    Share / Export Packet...
+                  </sl-menu-item>
+                  <sl-menu-item value="pdf" ?disabled=${this.pageCount === 0}>
+                    <sl-icon slot="prefix" name="file-earmark-pdf"></sl-icon>
+                    Download as PDF
+                  </sl-menu-item>
+                `
+              : ''}
+            <sl-menu-item value="images" ?disabled=${this.pageCount === 0}>
+              <sl-icon slot="prefix" name="images"></sl-icon>
+              Download as Images (ZIP)
+            </sl-menu-item>
+            <sl-menu-item value="markdown" ?disabled=${!this.hasMarkdown}>
+              <sl-icon slot="prefix" name="markdown"></sl-icon>
+              Download as Markdown
+            </sl-menu-item>
+          </sl-menu>
+        </sl-dropdown>
+      </div>
     `;
   }
 }

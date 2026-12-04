@@ -103,7 +103,7 @@ describe('Copio Scanner Batch Mode Integration', () => {
     expect(app.querySelector('.dialog-scan-btn')).to.not.exist;
   });
 
-  it('hides scanner and reveals copio-images on copio:scan-complete', async () => {
+  it('starts with scanner closed and copio-images visible, toggles scanner open, and hides scanner on copio:scan-complete', async () => {
     const dialog = document.createElement('copio-add-edit-dialog');
     fixture.appendChild(dialog);
     await dialog.updateComplete;
@@ -113,10 +113,22 @@ describe('Copio Scanner Batch Mode Integration', () => {
     const scannerHost = dialog.querySelector('.modal-scanner-host');
     const copioImages = dialog.querySelector('copio-images');
     const toggleBtn = dialog.querySelector('.btn-toggle-scanner');
+    const saveBtn = dialog.querySelector('.dialog-add-edit-savebtn');
 
+    // Scanner starts closed so user can add Markdown notes or files immediately
+    expect(scannerHost.style.display).to.equal('none');
+    expect(copioImages.style.display).to.equal('block');
+    expect(toggleBtn.getAttribute('aria-expanded')).to.equal('false');
+    // Save button is slotted directly into sl-dialog footer
+    expect(saveBtn.parentElement.tagName).to.equal('SL-DIALOG');
+    expect(saveBtn.getAttribute('slot')).to.equal('footer');
+
+    // Clicking toggle opens the scanner and hides copio-images
+    toggleBtn.click();
+    await dialog.updateComplete;
     expect(scannerHost.style.display).to.equal('block');
     expect(copioImages.style.display).to.equal('none');
-    expect(toggleBtn.style.display).to.equal('none');
+    expect(toggleBtn.getAttribute('aria-expanded')).to.equal('true');
 
     const testPages = [
       {
@@ -145,7 +157,7 @@ describe('Copio Scanner Batch Mode Integration', () => {
 
     expect(scannerHost.style.display).to.equal('none');
     expect(copioImages.style.display).to.equal('block');
-    expect(toggleBtn.style.display).to.equal('inline-flex');
+    expect(toggleBtn.getAttribute('aria-expanded')).to.equal('false');
     expect(copioImages.images).to.have.lengthOf(1);
   });
 

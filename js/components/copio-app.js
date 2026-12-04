@@ -160,6 +160,8 @@ export class CopioApp extends LitElement {
       case 'home':
         break;
       case 'scan':
+        await this.#openAddDialog({ openScanner: true });
+        break;
       case 'add':
         await this.#openAddDialog();
         break;
@@ -178,9 +180,9 @@ export class CopioApp extends LitElement {
     }
   }
 
-  async #openAddDialog() {
+  async #openAddDialog(options = {}) {
     const dialog = this.querySelector('copio-add-edit-dialog');
-    if (dialog) await dialog.open();
+    if (dialog) await dialog.open(options);
   }
 
   handleAddNew() {

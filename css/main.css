@@ -138,17 +138,60 @@ sl-button.btn-round::part(base) {
   gap: 10px;
 }
 
+/* Add / Edit Document Dialog */
+.dialog-add-edit {
+  --header-spacing: 0.9rem 1rem;
+  --body-spacing: 0.75rem 1rem;
+  --footer-spacing: 0.75rem 1rem;
+}
+
+.dialog-add-edit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.dialog-name-field {
+  width: 100%;
+}
+
+.dialog-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.dialog-action-bar sl-button {
+  flex: 1 1 0;
+  min-width: fit-content;
+}
+
+.dialog-action-bar sl-button::part(base) {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 0.75rem;
+  white-space: nowrap;
+}
+
+.dialog-add-edit-savebtn {
+  width: 100%;
+}
+
 /* Embedded Batch <copio-scanner> */
 .modal-scanner-host {
   position: relative;
   width: 100%;
-  height: 440px;
-  max-height: 55vh;
+  height: clamp(470px, 58vh, 540px);
   border-radius: 12px;
   overflow: hidden;
-  margin-top: 1rem;
   border: 1px solid rgba(255, 255, 255, 0.15);
   background: #000;
+}
+
+@media (max-width: 455px) {
+  .modal-scanner-host {
+    height: min(420px, 54vh);
+  }
 }
 
 .modal-scanner-host copio-scanner {

@@ -43,27 +43,11 @@ describe('Streamline Add/Import UX & Direct File/Camera Picker (CPO-027)', funct
       fileInput.removeEventListener('click', clickListener);
     });
 
-    it('mobile camera capture option is available with capture="environment"', async () => {
-      // Acceptance criteria: Mobile camera capture option available
-      const cameraBtn = imagesEl.shadowRoot.querySelector('.add-camera-btn');
-      expect(cameraBtn).to.exist;
-      expect(cameraBtn.title).to.include('camera');
-
-      const cameraInput = imagesEl.shadowRoot.querySelector('.camera-input');
-      expect(cameraInput).to.exist;
-      expect(cameraInput.type).to.equal('file');
-      expect(cameraInput.accept).to.equal('image/*');
-      expect(cameraInput.getAttribute('capture')).to.equal('environment');
-
-      let cameraInputClicked = false;
-      const clickListener = () => {
-        cameraInputClicked = true;
-      };
-      cameraInput.addEventListener('click', clickListener);
-
-      cameraBtn.click();
-      expect(cameraInputClicked).to.be.true;
-      cameraInput.removeEventListener('click', clickListener);
+    it('only renders Add File and New Note tiles in the grid (no duplicate camera or library tiles)', async () => {
+      expect(imagesEl.shadowRoot.querySelector('.add-image-btn')).to.exist;
+      expect(imagesEl.shadowRoot.querySelector('.add-note-btn')).to.exist;
+      expect(imagesEl.shadowRoot.querySelector('.add-camera-btn')).to.be.null;
+      expect(imagesEl.shadowRoot.querySelector('.add-library-btn')).to.be.null;
     });
 
     it('drag-over gives visual drop target feedback on .container', async () => {
@@ -245,6 +229,23 @@ describe('Streamline Add/Import UX & Direct File/Camera Picker (CPO-027)', funct
       expect(savedDetail).to.exist;
       expect(savedDetail.name).to.equal('Project Blueprint');
       expect(promptCallCount).to.equal(0);
+    });
+
+    it('pressing Enter in the title input while dialog is open triggers save', async () => {
+      await dialogEl.open();
+
+      let savedDetail = null;
+      dialogEl.addEventListener('dialog:save', (e) => {
+        savedDetail = e.detail;
+      });
+
+      const nameInput = dialogEl.querySelector('.dialog-add-edit-input-name');
+      nameInput.value = 'Enter Key Doc';
+      nameInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+      await dialogEl.updateComplete;
+
+      expect(savedDetail).to.exist;
+      expect(savedDetail.name).to.equal('Enter Key Doc');
     });
   });
 });
